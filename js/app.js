@@ -111,6 +111,7 @@
       roundTrip: $('roundTrip').checked,
       includeStay: $('includeStay').checked,
       fillExtras: $('fillExtras').checked,
+      onePerCountry: $('onePerCountry').checked,
       mode: state.mode,
       interests: state.mode === 'max' ? [] : [...state.interests],
       musts: state.mode === 'destinations' ? state.musts.filter(c => c !== $('origin').value) : [],
@@ -157,7 +158,7 @@
 
     $('optionTabs').innerHTML = r.trips.map((t, i) => `
       <button type="button" class="opt ${i === state.active ? 'active' : ''}" data-i="${i}">
-        <b>אופציה ${i + 1}: ${t.stops.length} יעדים</b>
+        <b>אופציה ${i + 1}: ${countriesOf(t)} מדינות · ${t.stops.length} יעדים</b>
         <small>${money(t.total)} · ${t.stops.slice(0, 3).map(s => esc(s.dest.name)).join(', ')}${t.stops.length > 3 ? '…' : ''}</small>
       </button>`).join('');
     $('optionTabs').querySelectorAll('.opt').forEach(b => b.onclick = () => { state.active = +b.dataset.i; renderResult(); });
@@ -173,14 +174,16 @@
     drawMap(trip, o);
   }
 
+  const countriesOf = t => new Set(t.stops.map(s => s.dest.cc)).size;
+
   function renderSummary(t, o) {
     const pctF = Math.min(100, t.flights / o.budget * 100), pctS = Math.min(100 - pctF, t.stay / o.budget * 100);
     const home = DEST_BY_CODE[o.origin];
-    const countries = new Set(t.stops.map(s => s.dest.country)).size;
+    const countries = countriesOf(t);
     const avgLeg = t.flights / t.legs.length;
     $('summary').innerHTML = `
-      <div class="big-number">${t.stops.length} יעדים</div>
-      <div class="muted" style="margin-top:6px">${countries} מדינות · ${o.tripDays} ימים · ${o.travelers > 1 ? o.travelers + ' נוסעים' : 'נוסע/ת אחד/ת'}</div>
+      <div class="big-number">${countries} מדינות</div>
+      <div class="muted" style="margin-top:6px">${t.stops.length} יעדים · ${o.tripDays} ימים · ${o.travelers > 1 ? o.travelers + ' נוסעים' : 'נוסע/ת אחד/ת'}</div>
       <div class="stats">
         <div class="stat"><b>${money(t.flights)}</b><small>סה״כ טיסות</small></div>
         <div class="stat"><b>${money(Math.max(0, t.remaining))}</b><small>נשאר מהתקציב</small></div>
@@ -340,7 +343,7 @@
     const p = new URLSearchParams({
       o: $('origin').value, b: $('budget').value, c: $('currency').value, t: $('travelers').value,
       d: $('startDate').value, n: $('tripDays').value, s: $('stayDays').value, m: state.mode,
-      rt: $('roundTrip').checked ? 1 : 0, st: $('includeStay').checked ? 1 : 0, fx: $('fillExtras').checked ? 1 : 0,
+      rt: $('roundTrip').checked ? 1 : 0, st: $('includeStay').checked ? 1 : 0, pc: $('onePerCountry').checked ? 1 : 0, fx: $('fillExtras').checked ? 1 : 0,
     });
     if (state.interests.size) p.set('i', [...state.interests].join(','));
     if (state.regions.size) p.set('r', [...state.regions].join(','));
@@ -360,6 +363,7 @@
     if (p.get('d') && p.get('d') >= fmtISO(new Date())) $('startDate').value = p.get('d');
     $('roundTrip').checked = p.get('rt') !== '0';
     $('includeStay').checked = p.get('st') === '1';
+    $('onePerCountry').checked = p.get('pc') !== '0';
     $('fillExtras').checked = p.get('fx') !== '0';
     const toggle = (container, set, list) => (list || '').split(',').filter(Boolean).forEach(k => {
       const b = $(container).querySelector(`[data-key="${k}"]`);

@@ -37,7 +37,7 @@ function planTrips(opts) {
   const {
     origin, budget, travelers = 1, startDate, tripDays, stayDays,
     roundTrip = true, mode = 'max', interests = [], musts = [], regions = [],
-    includeStay = false, fillExtras = true, today = new Date(),
+    includeStay = false, fillExtras = true, onePerCountry = true, today = new Date(),
   } = opts;
 
   const home = DEST_BY_CODE[origin];
@@ -81,7 +81,7 @@ function planTrips(opts) {
   const rankOf = s => s.value - lambda * (s.cost + 0.6 * returnCost(s.cur));
 
   const BEAM = 400, EXPAND = 20, PER_LAST = 8;
-  let beam = [{ path: [], cost: 0, value: 0, cur: home, visited: new Set() }];
+  let beam = [{ path: [], cost: 0, value: 0, cur: home, visited: new Set(), countries: new Set() }];
   const solutions = [];
 
   for (let depth = 1; depth <= maxStops && beam.length; depth++) {
@@ -91,6 +91,8 @@ function planTrips(opts) {
       const opts = [];
       for (const c of candidates) {
         if (st.visited.has(c.code)) continue;
+        // טיול בכמה מדינות: לא חוזרים למדינה שכבר ביקרנו בה (חוץ מיעדי חובה)
+        if (onePerCountry && !mustSet.has(c.code) && st.countries.has(c.cc)) continue;
         const v = valueOf(c, legDate);
         if (v <= 0) continue;
         const add = legPrice(st.cur, c, legDate) + stayCost(c, stayDays);
@@ -100,7 +102,8 @@ function planTrips(opts) {
       opts.sort((x, y) => y.r - x.r);
       for (const o of opts.slice(0, EXPAND)) {
         const visited = new Set(st.visited); visited.add(o.c.code);
-        const ns = { path: [...st.path, o.c.code], cost: st.cost + o.add, value: st.value + o.v, cur: o.c, visited };
+        const countries = new Set(st.countries); countries.add(o.c.cc);
+        const ns = { path: [...st.path, o.c.code], cost: st.cost + o.add, value: st.value + o.v, cur: o.c, visited, countries };
         const key = [...visited].sort().join(',') + '|' + o.c.code;
         const prev = next.get(key);
         if (!prev || rankOf(ns) > rankOf(prev)) next.set(key, ns);
