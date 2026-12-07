@@ -180,6 +180,7 @@
     const pctF = Math.min(100, t.flights / o.budget * 100), pctS = Math.min(100 - pctF, t.stay / o.budget * 100);
     const home = DEST_BY_CODE[o.origin];
     const countries = countriesOf(t);
+    const multi = multiCityLinks(t.legs, o.travelers);
     const avgLeg = t.flights / t.legs.length;
     $('summary').innerHTML = `
       <div class="big-number">${countries} מדינות</div>
@@ -198,8 +199,11 @@
         <span><i style="background:var(--line)"></i>יתרה</span>
         <span>מתוך ${money(o.budget)}</span>
       </div>
-      <div class="route-line">${[home, ...t.stops.map(s => s.dest), ...(o.roundTrip ? [home] : [])].map(d => `<span>${flagEmoji(d.cc)} ${esc(d.name)}</span>`).join(' ← ')}</div>`;
+      <div class="route-line">${[home, ...t.stops.map(s => s.dest), ...(o.roundTrip ? [home] : [])].map(d => `<span>${flagEmoji(d.cc)} ${esc(d.name)}</span>`).join(' ← ')}</div>
+      ${multi.length ? `<div class="multi"><b>💡 חפשו את כל המסלול ככרטיס אחד</b><small>לפעמים כרטיס רב-יעדים זול יותר מטיסות נפרדות — שווה להשוות:</small><div class="links">${linksHTML(multi)}</div></div>` : ''}`;
   }
+
+  const linksHTML = links => links.map(l => `<a href="${l.url}" target="_blank" rel="noopener">${esc(l.name)}</a>`).join('');
 
   function legHTML(leg, o) {
     return `<li class="${leg.home ? 'home' : ''}" data-icon="${leg.home ? '🏠' : '✈️'}">
@@ -209,10 +213,7 @@
         <span>~${fmtDuration(leg.info.hours)}</span>
         ${leg.info.stop ? '<span class="tag-stop">כנראה עם עצירת ביניים</span>' : '<span>טיסה ישירה אפשרית</span>'}
         <span class="price">${money(leg.price)}${o.travelers > 1 ? ` <small style="font-weight:400;color:var(--muted)">(${money(leg.pricePP)} לנוסע)</small>` : ''}</span>
-        <span class="links">
-          <a href="${leg.links.google}" target="_blank" rel="noopener">Google Flights</a>
-          <a href="${leg.links.skyscanner}" target="_blank" rel="noopener">Skyscanner</a>
-        </span>
+        <span class="links"><b>השוו מחיר ב:</b>${linksHTML(leg.links)}</span>
       </div>
     </li>`;
   }

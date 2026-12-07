@@ -78,10 +78,27 @@ function fmtDuration(h) {
   return mm ? `${hh} ש׳ ${mm} ד׳` : `${hh} ש׳`;
 }
 
+/* קישורי השוואה: אותה טיסה בכמה אתרים, כדי למצוא את המחיר הזול ביותר */
 function searchLinks(a, b, isoDate, travelers) {
   const [y, m, d] = isoDate.split('-');
-  return {
-    google: `https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights from ${a.code} to ${b.code} on ${isoDate} one way ${travelers} adults`)}&hl=he`,
-    skyscanner: `https://www.skyscanner.co.il/transport/flights/${a.code.toLowerCase()}/${b.code.toLowerCase()}/${y.slice(2)}${m}${d}/?adultsv2=${travelers}&rtn=0`,
-  };
+  const A = a.code, B = b.code, n = travelers;
+  return [
+    { name: 'Google Flights', url: `https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights from ${A} to ${B} on ${isoDate} one way ${n} adults`)}&hl=he` },
+    { name: 'Skyscanner', url: `https://www.skyscanner.co.il/transport/flights/${A.toLowerCase()}/${B.toLowerCase()}/${y.slice(2)}${m}${d}/?adultsv2=${n}&rtn=0` },
+    { name: 'Kayak', url: `https://www.kayak.com/flights/${A}-${B}/${isoDate}/${n}adults?sort=price_a` },
+    { name: 'Momondo', url: `https://www.momondo.com/flight-search/${A}-${B}/${isoDate}/${n}adults?sort=price_a` },
+    { name: 'Expedia', url: `https://www.expedia.com/Flights-Search?trip=oneway&leg1=${encodeURIComponent(`from:${A},to:${B},departure:${+m}/${+d}/${y}TANYT`)}&passengers=adults:${n}&mode=search` },
+    { name: 'Trip.com', url: `https://www.trip.com/flights/showfarefirst?dcity=${A.toLowerCase()}&acity=${B.toLowerCase()}&ddate=${isoDate}&triptype=ow&class=y&quantity=${n}` },
+    { name: 'Aviasales', url: `https://www.aviasales.com/search/${A}${d}${m}${B}${n}` },
+  ];
+}
+
+/* חיפוש כל המסלול ככרטיס רב-יעדים אחד (לעיתים זול יותר מטיסות נפרדות) */
+function multiCityLinks(legs, travelers) {
+  if (legs.length < 2 || legs.length > 6) return [];
+  const path = legs.map(l => `${l.from.code}-${l.to.code}/${l.date}`).join('/');
+  return [
+    { name: 'Kayak', url: `https://www.kayak.com/flights/${path}/${travelers}adults?sort=price_a` },
+    { name: 'Momondo', url: `https://www.momondo.com/flight-search/${path}/${travelers}adults?sort=price_a` },
+  ];
 }

@@ -155,9 +155,14 @@ input:focus, select:focus { outline: none; border-color: var(--coral-2); box-sha
 .leg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 0; color: var(--muted); }
 .leg .route { color: var(--ink); font-weight: 700; }
 .leg .price { margin-inline-start: auto; font-weight: 800; color: var(--ink); font-size: 1.1rem; }
-.leg .links { display: flex; gap: 6px; }
-.leg .links a { font-size: .82rem; text-decoration: none; background: var(--sky); color: var(--navy); padding: 4px 10px; border-radius: 8px; font-weight: 500; }
-.leg .links a:hover { background: #d7e6ff; }
+.leg .links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-basis: 100%; }
+.leg .links b { font-size: .82rem; color: var(--muted); font-weight: 500; }
+.multi .links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.multi { margin-top: 16px; background: #fff8e8; border: 1px solid #ffe2a8; border-radius: 12px; padding: 12px; }
+.multi b, .multi small { display: block; }
+.multi small { color: var(--muted); }
+.leg .links a, .multi .links a { font-size: .82rem; text-decoration: none; background: var(--sky); color: var(--navy); padding: 4px 10px; border-radius: 8px; font-weight: 500; }
+.leg .links a:hover, .multi .links a:hover { background: #d7e6ff; }
 .tag-stop { background: #fff1e6; color: #b35c00; border-radius: 6px; padding: 1px 8px; font-size: .8rem; }
 
 .stop-card { background: var(--bg); border-radius: 14px; padding: 14px 16px; }
