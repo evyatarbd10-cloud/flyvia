@@ -51,6 +51,7 @@ export class Forecaster extends EventEmitter {
         this.lastSig[h] = sig(f);
         const stored: StoredForecast = { ...f, id: newId(), feed: st.feed };
         this.history.push(stored);
+        if (f.direction !== 'WAIT' && this.signals().some(s => s.id === stored.id)) this.emit('signal', stored);
         store.append('forecasts', { id: stored.id, created_at: new Date(f.createdAt * 1000).toISOString(), payload: { ...f, feed: st.feed } })
           .catch(e => console.error('store forecast', e.message));
       }

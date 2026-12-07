@@ -16,6 +16,7 @@ import { binanceProvider } from './providers/binance';
 import { simulatedProvider } from './providers/simulated';
 import { twelveDataProvider } from './providers/twelvedata';
 import { hybridProvider } from './providers/hybrid';
+import { TelegramBot } from './telegram';
 
 const provider = config.dataProvider === 'oanda' ? oandaProvider()
   : config.dataProvider === 'simulated' ? simulatedProvider()
@@ -25,6 +26,7 @@ const provider = config.dataProvider === 'oanda' ? oandaProvider()
 const hub = new MarketHub(provider);
 const forecaster = new Forecaster(hub);
 const demo = new DemoService(hub, forecaster);
+const telegram = new TelegramBot(hub, forecaster);
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -43,8 +45,16 @@ const wrap = (fn: (req: express.Request, res: express.Response) => Promise<unkno
   (req, res) => { fn(req, res).catch(e => { console.error(e); res.status(500).json({ error: String(e?.message || e) }); }); };
 
 app.get('/api/status', (_req, res) => {
-  res.json({ market: hub.status(), tick: hub.tick, storage: { kind: store.kind, persistent: store.persistent, error: store.error }, services: servicesStatus(), serverTime: Date.now() / 1000 });
+  res.json({ market: hub.status(), tick: hub.tick, storage: { kind: store.kind, persistent: store.persistent, error: store.error }, services: servicesStatus(), telegram: telegram.status(), serverTime: Date.now() / 1000 });
 });
+let lastTest = 0;
+app.post('/api/telegram/test', wrap(async (_req, res) => {
+  if (!telegram.status().configured) { res.status(422).json({ error: 'tg.notConfigured' }); return; }
+  if (Date.now() - lastTest < 60_000) { res.status(429).json({ error: 'tg.wait' }); return; } // האתר ציבורי — מונעים הצפה
+  lastTest = Date.now();
+  try { await telegram.test(); res.json({ ok: true }); } catch { res.status(422).json({ error: 'tg.noChats' }); }
+}));
+
 app.get('/api/candles', (req, res) => { res.json(hub.candles[tfOf(req.query.tf)] || []); });
 app.get('/api/analysis', (req, res) => { res.json(hub.analyses[tfOf(req.query.tf)] || null); });
 app.get('/api/forecasts', (_req, res) => { res.json(forecaster.current); });
@@ -116,6 +126,7 @@ async function main() {
   await hub.start();
   await forecaster.init();
   await demo.init();
+  await telegram.start();
   console.log('market hub ready', hub.status());
 }
 main().catch(e => { console.error('fatal', e); process.exit(1); });

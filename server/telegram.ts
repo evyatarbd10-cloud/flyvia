@@ -1,0 +1,244 @@
+/* התראות טלגרם: עסקה פוטנציאלית חדשה, התוצאה שלה, סיכום שבועי, וניתוק ממקור הנתונים.
+   הבוט עונה ושולח רק לצ'אטים שמופיעים ב-TELEGRAM_CHAT_ID (האתר ציבורי — בלי רשימה כזו כל אחד היה יכול להירשם). */
+import type { Horizon, StoredForecast, ForecastOutcome } from '../shared/types';
+import { HORIZONS } from '../shared/types';
+import { expirySec, HORIZON_TF } from '../shared/forecast';
+import { methodOf, pnlPoints, report, type Signal } from '../shared/report';
+import { config } from './config';
+import type { MarketHub } from './market';
+import type { Forecaster } from './forecaster';
+
+const H_NAME: Record<Horizon, string> = { '5m': '5 דקות', '15m': '15 דקות', '1h': 'שעה', '4h': '4 שעות', '24h': '24 שעות' };
+const TF_NAME: Record<string, string> = { '1m': 'דקה', '5m': '5 דק׳', '15m': '15 דק׳', '30m': '30 דק׳', '1h': 'שעה', '4h': '4 שעות', '1d': 'יום' };
+const M_NAME: Record<string, string> = { structure: 'מבנה שוק', ema: 'EMA', htf: 'אישור טווח גבוה', rsi: 'RSI', macd: 'MACD', location: 'אזור ביקוש/היצע', pattern: 'תבנית נרות', breakout: 'פריצה' };
+const RES: Record<string, string> = { tp: '✅ הגיעה ליעד', sl: '❌ נעצרה בסטופ', expired: '⌛ פקעה' };
+const DOWN_ALERT_SEC = 120;
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const f2 = (v: number | null | undefined) => v == null || !isFinite(v) ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const sgn = (v: number) => (v > 0 ? '+' : '') + f2(v);
+const LRI = (s: string) => '⁦' + s + '⁩'; // מספרים עם סימן בתוך טקסט עברי
+
+/** חלקי תאריך באזור זמן נתון */
+function zoned(t: number, tz: string) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', weekday: 'short', hourCycle: 'h23' })
+    .formatToParts(new Date(t * 1000)).map(x => [x.type, x.value]));
+  const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday);
+  const offset = (Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) / 1000) - Math.floor(t / 60) * 60;
+  return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour, mi: +p.minute, wd, offset };
+}
+/** ראשון 00:00 של השבוע, באזור הזמן של המשתמש */
+export function weekStartTz(t: number, tz: string) {
+  const z = zoned(t, tz);
+  return Date.UTC(z.y, z.mo - 1, z.d - z.wd) / 1000 - z.offset;
+}
+const timeStr = (t: number, tz: string, withDate = false) => new Date(t * 1000).toLocaleString('he-IL', { timeZone: tz, hour: '2-digit', minute: '2-digit', ...(withDate ? { day: '2-digit', month: '2-digit' } : {}) });
+
+export class TelegramBot {
+  username: string | null = null;
+  lastError: string | null = null;
+  lastSent: number | null = null;
+  private offset = 0;
+  private queue: { chat: string; text: string }[] = [];
+  private sending = false;
+  private downSince: number | null = null;
+  private downAlerted = false;
+  private weeklySentFor: number | null = null;
+  private api: string;
+
+  constructor(private hub: MarketHub, private forecaster: Forecaster) {
+    this.api = `${config.telegram.apiBase}/bot${config.telegram.token}`;
+  }
+
+  get chats() { return config.telegram.chatIds; }
+  status() {
+    return { configured: !!config.telegram.token, username: this.username, chats: this.chats.length, horizons: config.telegram.horizons, lastError: this.lastError, lastSent: this.lastSent };
+  }
+
+  async start() {
+    if (!config.telegram.token) return;
+    try {
+      const me = await this.call('getMe');
+      this.username = me.username;
+      await this.call('deleteWebhook', {}); // getUpdates לא עובד כשמוגדר webhook
+      this.lastError = this.chats.length ? null : 'לא הוגדר TELEGRAM_CHAT_ID — שלחו /start לבוט כדי לקבל את המספר';
+    } catch (e: any) { this.lastError = `טלגרם: ${e.message}`; console.error(this.lastError); }
+    this.pollUpdates();
+
+    this.forecaster.on('signal', (f: StoredForecast) => { if (this.wants(f.horizon)) this.broadcast(this.signalText(f)); });
+    this.forecaster.on('outcome', (o: ForecastOutcome) => {
+      if (o.result === 'void') return;
+      const s = this.forecaster.signals().find(x => x.id === o.forecastId);
+      if (s && this.wants(s.horizon)) this.broadcast(this.outcomeText(s));
+    });
+    this.hub.on('feed', (feed: string) => this.broadcast(feed.includes('PAXG')
+      ? '⚠️ <b>מקור המחיר עבר ל-PAXG</b> (קירוב, הפרש של כ-20$ מהזהב). בעסקאות חדשות השתמשו במרחקי ה-SL/TP ולא במחירים.'
+      : '✅ <b>מחיר XAU/USD אמיתי חזר</b>.'));
+    setInterval(() => { this.watchConnection(); this.maybeWeekly(); }, 30_000);
+  }
+
+  private wants(h: Horizon) { return config.telegram.horizons.includes(h); }
+
+  /* ───── טקסטים ───── */
+  signalText(f: StoredForecast) {
+    const tz = config.telegram.tz, st = this.hub.status();
+    const dir = f.direction === 'LONG' ? 1 : -1;
+    const mid = f.entry ? (f.entry[0] + f.entry[1]) / 2 : f.price;
+    const dSl = Math.abs(mid - f.sl!), dTp = Math.abs(f.tp! - mid);
+    const sup = [...new Set(f.factors.filter(x => x.score * dir >= 0.2).map(x => methodOf(x.key)).filter(Boolean) as string[])].map(m => M_NAME[m]);
+    const tf = HORIZON_TF[f.horizon].tf;
+    const lines = [
+      `${f.direction === 'LONG' ? '🟢' : '🔴'} <b>${f.direction} · ${H_NAME[f.horizon]}</b>`,
+      `${esc(st.instrument)} ${f2(f.price)} · איכות ${f.quality}/100`,
+      '',
+      st.isProxy ? `כניסה: במחיר השוק אצל הברוקר` : `כניסה: ${f2(f.entry?.[0])}–${f2(f.entry?.[1])}`,
+      `SL: ${st.isProxy ? '' : f2(f.sl) + ' · '}${f2(dSl)}$ ${dir === 1 ? 'מתחת' : 'מעל'} לכניסה`,
+      `TP: ${st.isProxy ? '' : f2(f.tp) + ' · '}${f2(dTp)}$ ${dir === 1 ? 'מעל' : 'מתחת'} לכניסה`,
+      `סיכון/סיכוי: 1:${f2(f.rr)}`,
+      sup.length ? `שיטות שתמכו: ${sup.join(', ')}` : '',
+      `תוקף: ${6} נרות של ${TF_NAME[tf]} (עד ${timeStr(f.createdAt + expirySec(f.horizon), tz)})`,
+      st.isProxy ? '\n⚠️ המחיר כרגע הוא PAXG — השתמשו במרחקים בדולרים ולא במחירים.' : '',
+      this.link('#forecasts'),
+    ];
+    return lines.filter(l => l !== '').join('\n');
+  }
+
+  outcomeText(s: Signal) {
+    const o = s.outcome!, pts = pnlPoints(s)!;
+    const mins = Math.round((o.exitTime - s.createdAt) / 60);
+    return [
+      `${RES[o.result]} · <b>${s.direction} ${H_NAME[s.horizon]}</b>`,
+      `תוצאה: <b>${LRI(sgn(o.pnlR) + 'R')}</b> (${LRI(sgn(pts) + '$')} לאונקייה)`,
+      `כניסה ${f2(s.price)} ← יציאה ${f2(o.exitPrice)} · משך ${mins < 60 ? mins + ' דק׳' : (mins / 60).toFixed(1) + ' שע׳'}`,
+    ].join('\n');
+  }
+
+  weekText(final: boolean) {
+    const tz = config.telegram.tz, now = Date.now() / 1000;
+    const from = weekStartTz(now, tz);
+    const r = report(this.forecaster.signals(), from, from + 8 * 86400);
+    const head = final ? '📊 <b>הסיכום השבועי</b>' : '📊 <b>השבוע עד עכשיו</b>';
+    if (!r.total.n) return `${head}\nלא זוהו עסקאות פוטנציאליות השבוע.`;
+    const t = r.total;
+    const best = r.methods.filter(m => m.support.n >= 2).sort((a, b) => b.support.r - a.support.r);
+    const lines = [
+      head,
+      `עסקאות: <b>${t.n}</b> · ✅ ${t.wins} · ❌ ${t.losses} · ⌛ ${t.expired}${r.open ? ` · פתוחות ${r.open}` : ''}`,
+      t.winRate != null ? `אחוז הצלחה (יעד מול סטופ): <b>${Math.round(t.winRate * 100)}%</b>${t.wins + t.losses < 20 ? ' (מדגם קטן)' : ''}` : '',
+      `סה״כ: <b>${LRI(sgn(t.r) + 'R')}</b> (${LRI(sgn(t.pts) + '$')} לאונקייה · ${LRI(sgn(t.pts * 10) + '$')} ב-0.10 לוט)`,
+      `ירידה מקסימלית: ${f2(r.maxDrawdownR)}R · רצף הפסדים: ${r.maxLossStreak}`,
+      '',
+      '<b>לפי טווח:</b>',
+      ...r.byHorizon.filter(h => h.n).map(h => `• ${H_NAME[h.key]}: ${h.n} עסקאות, ${LRI(sgn(h.r) + 'R')}`),
+      best.length ? `\n<b>השיטה החזקה השבוע:</b> ${M_NAME[best[0].key]} (${LRI(sgn(best[0].support.r) + 'R')} כשתמכה)` : '',
+      best.length > 1 ? `<b>החלשה:</b> ${M_NAME[best[best.length - 1].key]} (${LRI(sgn(best[best.length - 1].support.r) + 'R')})` : '',
+      '\n<i>לפני מרווח ועמלות.</i>',
+      this.link('#weekly'),
+    ];
+    return lines.filter(l => l !== '').join('\n');
+  }
+
+  statusText() {
+    const st = this.hub.status(), tk = this.hub.tick, tz = config.telegram.tz;
+    const fc = this.forecaster.current;
+    return [
+      `<b>GOLD AI · מצב</b>`,
+      `${esc(st.instrument)}: <b>${tk ? f2(tk.mid) : '—'}</b> (${timeStr(tk?.time ?? Date.now() / 1000, tz)})`,
+      `חיבור: ${st.connected ? '✅' : '⛔'} · שוק: ${st.marketOpen ? 'פתוח' : 'סגור'}`,
+      '',
+      ...HORIZONS.map(h => { const f = fc[h]; return `• ${H_NAME[h]}: ${f ? (f.direction === 'WAIT' ? 'WAIT' : `<b>${f.direction}</b> (איכות ${f.quality})`) : '—'}`; }),
+      this.link(''),
+    ].filter(l => l !== '').join('\n');
+  }
+
+  private link(hash: string) { return config.publicUrl ? `\n🔗 ${config.publicUrl}/${hash}` : ''; }
+
+  /* ───── שליחה ───── */
+  broadcast(text: string) { for (const c of this.chats) this.send(c, text); }
+  send(chat: string, text: string) { this.queue.push({ chat, text }); this.drain(); }
+  private async drain() {
+    if (this.sending) return;
+    this.sending = true;
+    while (this.queue.length) {
+      const m = this.queue.shift()!;
+      try {
+        await this.call('sendMessage', { chat_id: m.chat, text: m.text, parse_mode: 'HTML', disable_web_page_preview: true });
+        this.lastSent = Date.now() / 1000;
+        if (this.chats.length) this.lastError = null;
+      } catch (e: any) {
+        this.lastError = `שליחה לטלגרם נכשלה: ${e.message}`;
+        const wait = Number(/retry after (\d+)/i.exec(e.message)?.[1]);
+        if (wait) { this.queue.unshift(m); await new Promise(r => setTimeout(r, wait * 1000)); }
+      }
+      await new Promise(r => setTimeout(r, 1100)); // מגבלת קצב של טלגרם
+    }
+    this.sending = false;
+  }
+
+  private async call(method: string, body?: object, ms = 15000): Promise<any> {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), ms);
+    try {
+      const r = await fetch(`${this.api}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}), signal: ctl.signal });
+      const j: any = await r.json().catch(() => ({}));
+      if (!j.ok) throw new Error(r.status === 401 ? 'הטוקן לא תקין (בדקו את TELEGRAM_BOT_TOKEN)' : `${r.status} ${j.description || ''}`.trim());
+      return j.result;
+    } finally { clearTimeout(timer); }
+  }
+
+  /* ───── פקודות ───── */
+  private async pollUpdates() {
+    for (;;) {
+      try {
+        const ups = await this.call('getUpdates', { offset: this.offset, timeout: 25, allowed_updates: ['message'] }, 35000);
+        for (const u of ups) { this.offset = u.update_id + 1; if (u.message?.text) this.onMessage(String(u.message.chat.id), u.message.text.trim()); }
+      } catch (e: any) {
+        if (!/abort/i.test(e.message)) { this.lastError = `טלגרם: ${e.message}`; await new Promise(r => setTimeout(r, 10000)); }
+      }
+    }
+  }
+
+  private onMessage(chat: string, text: string) {
+    const cmd = text.split(/[\s@]/)[0].toLowerCase();
+    const allowed = this.chats.includes(chat);
+    if (cmd === '/start' || !allowed) {
+      return this.send(chat, allowed
+        ? `שלום! הבוט מחובר ✅\nתקבלו הודעה על כל עסקה פוטנציאלית (${config.telegram.horizons.map(h => H_NAME[h]).join(', ')}), על התוצאה שלה, וסיכום שבועי ביום שישי בלילה.\n\nפקודות:\n/status — מחיר ותחזיות עכשיו\n/week — השבוע עד עכשיו\n/help — עזרה`
+        : `שלום! מספר הצ'אט שלכם: <code>${chat}</code>\n\nכדי לקבל התראות, הוסיפו ב-Railway ← Variables:\n<code>TELEGRAM_CHAT_ID=${chat}</code>`);
+    }
+    if (cmd === '/status' || cmd === '/signals') return this.send(chat, this.statusText());
+    if (cmd === '/week') return this.send(chat, this.weekText(false));
+    return this.send(chat, 'פקודות:\n/status — מחיר ותחזיות עכשיו\n/week — השבוע עד עכשיו');
+  }
+
+  /* ───── ניטור ───── */
+  private watchConnection() {
+    const st = this.hub.status(), now = Date.now() / 1000;
+    if (st.connected) {
+      if (this.downAlerted) this.broadcast('✅ <b>החיבור למקור הנתונים חזר.</b> התחזיות ממשיכות.');
+      this.downSince = null; this.downAlerted = false;
+    } else {
+      this.downSince ??= now;
+      if (!this.downAlerted && now - this.downSince >= DOWN_ALERT_SEC) {
+        this.downAlerted = true;
+        this.broadcast(`⛔ <b>אין חיבור למקור הנתונים</b> כבר ${Math.round((now - this.downSince) / 60)} דקות. לא נוצרות תחזיות חדשות עד שהחיבור יחזור.${st.error ? `\n<code>${esc(st.error.slice(0, 200))}</code>` : ''}`);
+      }
+    }
+  }
+
+  /** הסיכום השבועי: שישי אחרי סגירת שוק הזהב (22:10–22:40 UTC) */
+  private maybeWeekly() {
+    const now = Date.now() / 1000, d = new Date(now * 1000);
+    if (!(d.getUTCDay() === 5 && d.getUTCHours() === 22 && d.getUTCMinutes() >= 10 && d.getUTCMinutes() <= 40)) return;
+    const wk = weekStartTz(now, config.telegram.tz);
+    if (this.weeklySentFor === wk) return;
+    this.weeklySentFor = wk;
+    this.broadcast(this.weekText(true));
+  }
+
+  /** הודעת בדיקה מהאתר */
+  async test() {
+    if (!this.chats.length) throw new Error('no-chats');
+    this.broadcast(`🧪 <b>הודעת בדיקה מ-GOLD AI</b>\nההתראות מחוברות ועובדות.\n\n${this.statusText()}`);
+  }
+}

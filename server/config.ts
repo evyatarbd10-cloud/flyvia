@@ -10,6 +10,16 @@ export const config = {
   supabase: { url: env('SUPABASE_URL').replace(/\/$/, ''), key: env('SUPABASE_SERVICE_ROLE_KEY') },
   dataDir: env('DATA_DIR') || 'data',
   openaiKey: env('OPENAI_API_KEY'),
+  telegram: {
+    token: env('TELEGRAM_BOT_TOKEN'),
+    chatIds: env('TELEGRAM_CHAT_ID').split(/[,\s]+/).filter(Boolean),
+    // ברירת מחדל בלי 5 דקות — שם יש הרבה איתותים. אפשר להוסיף: TELEGRAM_HORIZONS=5m,15m,1h,4h,24h
+    horizons: (env('TELEGRAM_HORIZONS') || '15m,1h,4h,24h').split(/[,\s]+/).filter(h => ['5m', '15m', '1h', '4h', '24h'].includes(h)) as ('5m' | '15m' | '1h' | '4h' | '24h')[],
+    tz: env('TELEGRAM_TZ') || 'Asia/Jerusalem',
+    apiBase: env('TELEGRAM_API_URL') || 'https://api.telegram.org',
+  },
+  // כתובת האתר לקישורים בהודעות (Railway מגדיר RAILWAY_PUBLIC_DOMAIN אוטומטית)
+  publicUrl: env('PUBLIC_URL') || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : ''),
   newsKey: env('NEWS_API_KEY'),
 };
 
@@ -23,7 +33,7 @@ export function servicesStatus() {
     { id: 'supabase', configured: !!(config.supabase.url && config.supabase.key), required: 'SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY', paid: false, phase: 1 },
     { id: 'openai', configured: !!config.openaiKey, required: 'OPENAI_API_KEY', paid: true, phase: 2 },
     { id: 'news', configured: !!config.newsKey, required: 'NEWS_API_KEY', paid: true, phase: 2 },
-    { id: 'telegram', configured: false, required: 'TELEGRAM_BOT_TOKEN', paid: false, phase: 3 },
+    { id: 'telegram', configured: !!(config.telegram.token && config.telegram.chatIds.length), required: 'TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID', paid: false, phase: 1 },
     { id: 'mt5', configured: false, required: 'MT5 bridge service', paid: false, phase: 4 },
   ];
 }
