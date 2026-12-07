@@ -22,7 +22,8 @@ export function SystemPage() {
         {row('sys.lastTick', <span className="num">{fmtTime(market.lastTick, lang, true)}</span>)}
         {row('sys.lastCandle', <span className="num">{fmtTime(market.lastCandleUpdate, lang, true)}</span>)}
         {market.error && row('sys.error', market.error, 'bad')}
-        {row('sys.storage', status.storage.persistent ? t('sys.persistent') : t('sys.ephemeral'), status.storage.persistent ? 'ok' : 'bad')}
+        {row('sys.storage', status.storage.persistent ? t('sys.persistent') : t('sys.ephemeral'), status.storage.persistent && !status.storage.error ? 'ok' : 'bad')}
+        {status.storage.error && row('sys.storageError', status.storage.error, 'bad')}
       </Card>
       <Card title={t('sys.services')}>
         <ul className="space-y-2">

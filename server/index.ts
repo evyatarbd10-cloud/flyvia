@@ -43,7 +43,7 @@ const wrap = (fn: (req: express.Request, res: express.Response) => Promise<unkno
   (req, res) => { fn(req, res).catch(e => { console.error(e); res.status(500).json({ error: String(e?.message || e) }); }); };
 
 app.get('/api/status', (_req, res) => {
-  res.json({ market: hub.status(), tick: hub.tick, storage: { kind: store.kind, persistent: store.persistent }, services: servicesStatus(), serverTime: Date.now() / 1000 });
+  res.json({ market: hub.status(), tick: hub.tick, storage: { kind: store.kind, persistent: store.persistent, error: store.error }, services: servicesStatus(), serverTime: Date.now() / 1000 });
 });
 app.get('/api/candles', (req, res) => { res.json(hub.candles[tfOf(req.query.tf)] || []); });
 app.get('/api/analysis', (req, res) => { res.json(hub.analyses[tfOf(req.query.tf)] || null); });

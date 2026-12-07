@@ -39,7 +39,7 @@ function connect(retry = 0) {
 connect();
 
 /* ───── hooks ───── */
-export interface StatusPayload { market: ProviderStatus; tick: Tick | null; storage: { kind: string; persistent: boolean }; services: { id: string; configured: boolean; required: string | null; paid: boolean; phase: number }[]; serverTime: number }
+export interface StatusPayload { market: ProviderStatus; tick: Tick | null; storage: { kind: string; persistent: boolean; error: string | null }; services: { id: string; configured: boolean; required: string | null; paid: boolean; phase: number }[]; serverTime: number }
 
 export function useStatus() {
   const [status, setStatus] = useState<StatusPayload | null>(null);

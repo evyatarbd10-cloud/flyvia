@@ -106,6 +106,7 @@ export function Layout({ page, setPage, children }: { page: Page; setPage: (p: P
           {market?.provider === 'hybrid' && !market.isProxy && market.basis != null && <Banner tone="muted">ⓘ {t('banner.hybrid', { b: (market.basis >= 0 ? '+' : '') + market.basis.toFixed(2) })}</Banner>}
           {market?.pollSec && market.pollSec > 15 && <Banner tone="muted">⏱ {t('banner.polling', { n: market.pollSec })}</Banner>}
           {status && !status.storage.persistent && <Banner tone="muted">{t('banner.storage')}</Banner>}
+          {status?.storage.error && <Banner tone="red">⚠ {t('banner.storageError')} ({status.storage.error})</Banner>}
         </div>
 
         <main className="mx-auto max-w-[1500px] p-4">{children}</main>

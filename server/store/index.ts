@@ -10,6 +10,8 @@ export interface Row { id: string; created_at: string; client_id?: string | null
 export interface Store {
   kind: 'supabase' | 'file';
   persistent: boolean;
+  /** שגיאת האחסון האחרונה (מוצגת במסך מערכת). null = תקין */
+  error: string | null;
   load(table: Table): Promise<Row[]>;
   append(table: Table, row: Row): Promise<void>;
 }
@@ -17,7 +19,7 @@ export interface Store {
 function fileStore(): Store {
   const dir = config.dataDir;
   return {
-    kind: 'file', persistent: false,
+    kind: 'file', persistent: false, error: null,
     async load(table) {
       try {
         const txt = await readFile(join(dir, `${table}.jsonl`), 'utf8');
@@ -31,26 +33,47 @@ function fileStore(): Store {
   };
 }
 
+/** הסבר קצר לשגיאות נפוצות בהגדרה */
+function explain(status: number, body: string) {
+  if (status === 401 || status === 403) return 'המפתח לא תקין — יש להשתמש ב-secret / service_role key (לא ב-anon / publishable)';
+  if (status === 404 || /relation .* does not exist|PGRST205|Could not find the table/i.test(body)) return 'הטבלאות לא קיימות — יש להריץ את supabase/schema.sql ב-SQL Editor';
+  return body.slice(0, 200);
+}
+
 function supabaseStore(): Store {
-  const { url, key } = config.supabase;
-  const headers = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };
-  return {
-    kind: 'supabase', persistent: true,
+  // מקבלים גם כתובת שהודבקה עם /rest/v1 בסוף
+  const url = config.supabase.url.replace(/\/rest\/v1\/?$/, '').replace(/\/$/, '');
+  const key = config.supabase.key;
+  // מפתח JWT ישן (service_role) נשלח גם כ-Bearer; מפתח חדש (sb_secret_...) — רק ב-apikey
+  const headers: Record<string, string> = { apikey: key, 'Content-Type': 'application/json', ...(key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {}) };
+  const s: Store = {
+    kind: 'supabase', persistent: true, error: null,
     async load(table) {
       const out: Row[] = [];
-      for (let from = 0; ; from += 1000) {
-        const r = await fetch(`${url}/rest/v1/${table}?select=*&order=created_at.asc`, { headers: { ...headers, Range: `${from}-${from + 999}` } });
-        if (!r.ok) throw new Error(`Supabase ${table}: HTTP ${r.status} ${await r.text()}`);
-        const rows = await r.json();
-        out.push(...rows);
-        if (rows.length < 1000) return out;
+      try {
+        for (let from = 0; ; from += 1000) {
+          const r = await fetch(`${url}/rest/v1/${table}?select=*&order=created_at.asc`, { headers: { ...headers, Range: `${from}-${from + 999}` } });
+          if (!r.ok) throw new Error(`Supabase ${table}: HTTP ${r.status} — ${explain(r.status, await r.text())}`);
+          const rows = await r.json();
+          out.push(...rows);
+          if (rows.length < 1000) return out;
+        }
+      } catch (e: any) {
+        // לא מפילים את השרת: האתר ממשיך לעבוד והשגיאה מוצגת במסך מערכת
+        s.error = e?.message || String(e);
+        console.error(s.error);
+        return out;
       }
     },
     async append(table, row) {
-      const r = await fetch(`${url}/rest/v1/${table}`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify(row) });
-      if (!r.ok) throw new Error(`Supabase ${table}: HTTP ${r.status} ${await r.text()}`);
+      let r: Response;
+      try { r = await fetch(`${url}/rest/v1/${table}`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify(row) }); }
+      catch (e: any) { s.error = `Supabase: ${e?.message || e}`; throw e; }
+      if (!r.ok) { s.error = `Supabase ${table}: HTTP ${r.status} — ${explain(r.status, await r.text())}`; throw new Error(s.error); }
+      s.error = null;
     },
   };
+  return s;
 }
 
 export const store: Store = config.supabase.url && config.supabase.key ? supabaseStore() : fileStore();
