@@ -87,7 +87,7 @@ function levelsFor(A: Analysis, dir: Dir) {
   return { entry, sl, tp, rr: Math.abs(tp - mid) / risk, blockedBy: firstRR < 1.3 ? first : undefined };
 }
 
-export function makeForecast(h: Horizon, A: Analysis, H: Analysis, now = Math.floor(Date.now() / 1000)): Forecast {
+function scored(A: Analysis, H: Analysis) {
   const fs = factors(A, H);
   const wsum = fs.reduce((s, f) => s + f.weight, 0);
   const score = fs.reduce((s, f) => s + f.score * f.weight, 0) / wsum;
@@ -95,6 +95,39 @@ export function makeForecast(h: Horizon, A: Analysis, H: Analysis, now = Math.fl
   const voting = fs.filter(f => Math.abs(f.score) >= 0.2);
   const agreement = voting.length ? voting.filter(f => Math.sign(f.score) === sign).length / voting.length : 0;
   const quality = Math.round(100 * (0.55 * Math.min(1, Math.abs(score) / 0.6) + 0.45 * agreement));
+  return { fs, score, sign, quality };
+}
+
+/** עסקת היום: כשאין מספיק איתותים, לוקחים את הכיוון שהאינדיקטורים נוטים אליו — גם אם לא עבר את כל המסננים.
+    rank מדרג בין מועמדים (גבוה = פחות סתירות). המסננים שלא עברו נשמרים ב-waitReasons ומוצגים למשתמש. */
+export function makePick(h: Horizon, A: Analysis, H: Analysis, now = Math.floor(Date.now() / 1000)): { f: Forecast; rank: number } | null {
+  const { fs, score, sign, quality } = scored(A, H);
+  if (Math.abs(score) < 0.05) return null; // אין שום נטייה — לא מנחשים
+  const dir = sign as Dir;
+  const L = levelsFor(A, dir);
+  const fails: Msg[] = [];
+  if (Math.abs(score) < 0.3) fails.push({ key: 'w.weak', p: { s: r2(score) } });
+  if (quality < 60) fails.push({ key: 'w.mixed', p: { q: quality } });
+  const htfDir = H.state === 'bullish' ? 1 : H.state === 'bearish' ? -1 : 0;
+  if (htfDir && htfDir !== dir) fails.push({ key: 'w.htf', p: { tf: H.tf } });
+  if (dir === 1 && A.rsi > 75) fails.push({ key: 'w.overbought', p: { v: r2(A.rsi) } });
+  if (dir === -1 && A.rsi < 25) fails.push({ key: 'w.oversold', p: { v: r2(A.rsi) } });
+  if (L.blockedBy !== undefined) fails.push({ key: 'w.noRoom', p: { lvl: r2(L.blockedBy) } });
+  const rank = quality + (htfDir === dir ? 15 : htfDir ? -25 : 0) - (fails.some(x => x.key === 'w.overbought' || x.key === 'w.oversold') ? 20 : 0) - (L.blockedBy !== undefined ? 15 : 0);
+  return {
+    rank,
+    f: {
+      horizon: h, tf: A.tf, htf: H.tf, time: A.time, createdAt: now, price: A.price, score: r2(score), quality, factors: fs,
+      direction: dir === 1 ? 'LONG' : 'SHORT',
+      entry: [r2(L.entry[0]), r2(L.entry[1])], sl: r2(L.sl), tp: r2(L.tp), rr: r2(L.rr),
+      waitReasons: fails, alternative: null,
+      invalidation: [{ key: 'inv.close', p: { lvl: r2(L.sl), tf: A.tf } }, { key: 'inv.time', p: { bars: 6, tf: A.tf } }],
+    },
+  };
+}
+
+export function makeForecast(h: Horizon, A: Analysis, H: Analysis, now = Math.floor(Date.now() / 1000)): Forecast {
+  const { fs, score, sign, quality } = scored(A, H);
 
   const waits: Msg[] = [];
   if (Math.abs(score) < 0.3) waits.push({ key: 'w.weak', p: { s: r2(score) } });

@@ -1,12 +1,14 @@
 /* סיכום ביצועי האיתותים: מה המערכת זיהתה, ואיך כל איתות הסתיים בפועל.
    איתות "עצמאי": בכל טווח זמן נספר איתות חדש רק אחרי שהקודם הסתיים — כדי שעדכון רמות של אותו מהלך לא ייספר כמה עסקאות. */
-import type { Factor, ForecastOutcome, Horizon, StoredForecast } from './types';
+import type { Factor, ForecastOutcome, Horizon, Msg, StoredForecast } from './types';
 import { HORIZONS } from './types';
 
 export interface Signal {
   id: string; horizon: Horizon; direction: 'LONG' | 'SHORT'; createdAt: number; price: number;
   sl: number; tp: number; rr: number | null; quality: number; factors: Factor[];
   outcome: ForecastOutcome | null;
+  /** עסקת היום (מאולצת) — נמדדת בנפרד; waitReasons = המסננים שלא עברה */
+  pick?: boolean; waitReasons?: Msg[];
 }
 
 export const METHODS = ['structure', 'ema', 'htf', 'rsi', 'macd', 'location', 'pattern', 'breakout'] as const;
@@ -23,15 +25,16 @@ export function methodOf(key: string): Method | null {
 
 /** איתותים עצמאיים, לפי סדר כרונולוגי */
 export function independentSignals(history: StoredForecast[], outcomes: (id: string) => ForecastOutcome | undefined): Signal[] {
-  const busyUntil: Partial<Record<Horizon, number>> = {};
+  const busyUntil: Record<string, number> = {};
   const out: Signal[] = [];
   for (const f of [...history].sort((a, b) => a.createdAt - b.createdAt)) {
     if (f.direction === 'WAIT' || f.sl == null || f.tp == null) continue;
     const o = outcomes(f.id) ?? null;
     if (o?.result === 'void') continue; // מקור המחיר התחלף — לא נמדד
-    if (f.createdAt < (busyUntil[f.horizon] ?? 0)) continue; // האיתות הקודם בטווח הזה עוד פתוח
-    busyUntil[f.horizon] = o ? o.exitTime : Infinity;
-    out.push({ id: f.id, horizon: f.horizon, direction: f.direction, createdAt: f.createdAt, price: f.price, sl: f.sl, tp: f.tp, rr: f.rr, quality: f.quality, factors: f.factors, outcome: o });
+    const lane = f.pick ? 'pick:' + f.id : f.horizon; // עסקת היום — תמיד נספרת (לכל היותר כמה ביום), ולא חוסמת איתותים רגילים
+    if (f.createdAt < (busyUntil[lane] ?? 0)) continue; // האיתות הקודם במסלול הזה עוד פתוח
+    busyUntil[lane] = o ? o.exitTime : Infinity;
+    out.push({ id: f.id, horizon: f.horizon, direction: f.direction, createdAt: f.createdAt, price: f.price, sl: f.sl, tp: f.tp, rr: f.rr, quality: f.quality, factors: f.factors, outcome: o, ...(f.pick ? { pick: true, waitReasons: f.waitReasons } : {}) });
   }
   return out;
 }
@@ -74,6 +77,7 @@ export function report(all: Signal[], from: number, to: number) {
     from, to,
     total: agg(xs), open: xs.length - done.length,
     byHorizon: by(HORIZONS, s => s.horizon),
+    byKind: by(['signal', 'pick'] as const, s => s.pick ? 'pick' : 'signal'),
     byDirection: by(['LONG', 'SHORT'] as const, s => s.direction),
     byDay: by(['0', '1', '2', '3', '4', '5', '6'] as const, s => String(new Date(s.createdAt * 1000).getDay()) as '0'),
     methods, curve, maxDrawdownR: round(maxDD), maxLossStreak,

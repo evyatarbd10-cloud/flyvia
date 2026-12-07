@@ -1,7 +1,8 @@
 /* Forecaster — מייצר תחזיות לכל טווח, שומר כל תחזית חדשה (append-only) ובודק בפועל אם הגיעה ליעד או לסטופ.
    כך נמדדת איכות המערכת על נתונים אמיתיים ולא על הנחות. */
 import { EventEmitter } from 'node:events';
-import { blockedForecast, expirySec, HORIZON_TF, makeForecast } from '../shared/forecast';
+import { blockedForecast, expirySec, HORIZON_TF, makeForecast, makePick } from '../shared/forecast';
+import { config } from './config';
 import type { Forecast, ForecastOutcome, Horizon, StoredForecast, TF } from '../shared/types';
 import { HORIZONS } from '../shared/types';
 import type { MarketHub } from './market';
@@ -27,6 +28,47 @@ export class Forecaster extends EventEmitter {
     this.hub.on('status', () => this.update(null));
     this.hub.on('candle', (tf: TF) => { if (tf === '1m') this.evaluate(); });
     this.update(null);
+    setInterval(() => this.dailyPicks(), 30_000);
+  }
+
+  /* ───── מינימום עסקאות ביום ───── */
+  private picksHandled = new Set<string>();
+  /** בכל שעת בדיקה (למשל 10:00 ו-16:00): אם מתחילת היום היו פחות איתותים מהמספר הסידורי של הבדיקה — בוחרים את המועמד הכי פחות סותר */
+  dailyPicks(nowMs = Date.now()) {
+    const slots = config.dailyPicks;
+    if (!slots.length) return;
+    const st = this.hub.status();
+    if (!st.connected || !st.marketOpen) return;
+    const z = localParts(nowMs / 1000, config.dailyPickTz);
+    if (z.wd === 0 || z.wd === 6) return; // ראשון ושבת — שוק הזהב סגור בשעות האלה
+    const mins = z.h * 60 + z.mi;
+    const dayKey = `${z.y}-${z.mo}-${z.d}`;
+    const dayStart = nowMs / 1000 - mins * 60 - z.s;
+    slots.forEach((slot, i) => {
+      const key = `${dayKey}#${i}`;
+      if (mins < slot || mins > slot + 120 || this.picksHandled.has(key)) return; // חלון של שעתיים אחרי שעת הבדיקה
+      this.picksHandled.add(key);
+      const today = this.signals().filter(s => s.createdAt >= dayStart && s.horizon !== '5m').length;
+      if (today >= i + 1) return;
+      this.makeDailyPick(st.feed);
+    });
+  }
+
+  private makeDailyPick(feed: string) {
+    const cands = (['15m', '1h', '4h'] as const).map(h => {
+      const { tf, htf } = HORIZON_TF[h];
+      const A = this.hub.analyses[tf], B = this.hub.analyses[htf];
+      const p = A && B ? makePick(h, A, B) : null;
+      return p && { ...p, rank: p.rank + (h === '1h' ? 3 : 0) }; // בשוויון — עדיף טווח יומי-בינוני
+    }).filter(Boolean) as { f: Forecast; rank: number }[];
+    if (!cands.length) return;
+    const best = cands.sort((a, b) => b.rank - a.rank)[0].f;
+    const stored: StoredForecast = { ...best, id: newId(), feed, pick: true };
+    this.history.push(stored);
+    store.append('forecasts', { id: stored.id, created_at: new Date(best.createdAt * 1000).toISOString(), payload: { ...best, feed, pick: true } })
+      .catch(e => console.error('store pick', e.message));
+    this.emit('signal', stored);
+    this.emit('forecasts', this.current);
   }
 
   private update(tf: TF | null) {
@@ -99,9 +141,10 @@ export class Forecaster extends EventEmitter {
   signals() { return independentSignals(this.history, id => this.outcomes.get(id)); }
 
   stats() {
-    const sigs = this.signals();
-    return HORIZONS.map(h => {
-      const fs = sigs.filter(f => f.horizon === h);
+    const all = this.signals();
+    const sigs = all.filter(s => !s.pick);
+    const rows: { key: Horizon | 'pick'; fs: typeof all }[] = [...HORIZONS.map(h => ({ key: h as Horizon | 'pick', fs: sigs.filter(f => f.horizon === h) })), { key: 'pick', fs: all.filter(s => s.pick) }];
+    return rows.map(({ key: h, fs }) => {
       const res = fs.map(f => f.outcome).filter(Boolean) as ForecastOutcome[];
       const tp = res.filter(o => o.result === 'tp').length, sl = res.filter(o => o.result === 'sl').length;
       return {
@@ -118,6 +161,13 @@ export class Forecaster extends EventEmitter {
       };
     });
   }
+}
+
+/** חלקי תאריך באזור זמן נתון (wd: 0=ראשון) */
+function localParts(t: number, tz: string) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', weekday: 'short', hourCycle: 'h23' })
+    .formatToParts(new Date(t * 1000)).map(x => [x.type, x.value]));
+  return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour, mi: +p.minute, s: +p.second, wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday) };
 }
 
 const sig = (f: Forecast) => `${f.direction}|${f.entry?.join(',')}|${f.sl}|${f.tp}`;

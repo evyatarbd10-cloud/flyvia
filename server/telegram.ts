@@ -13,6 +13,8 @@ const TF_NAME: Record<string, string> = { '1m': 'דקה', '5m': '5 דק׳', '15m
 const M_NAME: Record<string, string> = { structure: 'מבנה שוק', ema: 'EMA', htf: 'אישור טווח גבוה', rsi: 'RSI', macd: 'MACD', location: 'אזור ביקוש/היצע', pattern: 'תבנית נרות', breakout: 'פריצה' };
 const RES: Record<string, string> = { tp: '✅ הגיעה ליעד', sl: '❌ נעצרה בסטופ', expired: '⌛ פקעה' };
 const DOWN_ALERT_SEC = 120;
+/** מסננים שעסקת היום לא עברה — בשפה פשוטה */
+const FAIL: Record<string, string> = { 'w.weak': 'הכיוון חלש', 'w.mixed': 'האינדיקטורים חלוקים', 'w.htf': 'סותרת את טווח הזמן הגבוה', 'w.overbought': 'RSI בקניית יתר', 'w.oversold': 'RSI במכירת יתר', 'w.noRoom': 'יש מכשול לפני היעד' };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const f2 = (v: number | null | undefined) => v == null || !isFinite(v) ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -60,11 +62,11 @@ export class TelegramBot {
     await this.identify();
     this.pollUpdates();
 
-    this.forecaster.on('signal', (f: StoredForecast) => { if (this.wants(f.horizon)) this.broadcast(this.signalText(f)); });
+    this.forecaster.on('signal', (f: StoredForecast) => { if (f.pick || this.wants(f.horizon)) this.broadcast(this.signalText(f)); });
     this.forecaster.on('outcome', (o: ForecastOutcome) => {
       if (o.result === 'void') return;
       const s = this.forecaster.signals().find(x => x.id === o.forecastId);
-      if (s && this.wants(s.horizon)) this.broadcast(this.outcomeText(s));
+      if (s && (s.pick || this.wants(s.horizon))) this.broadcast(this.outcomeText(s));
     });
     this.hub.on('feed', (feed: string) => this.broadcast(feed.includes('PAXG')
       ? '⚠️ <b>מקור המחיר עבר ל-PAXG</b> (קירוב, הפרש של כ-20$ מהזהב). בעסקאות חדשות השתמשו במרחקי ה-SL/TP ולא במחירים.'
@@ -92,7 +94,9 @@ export class TelegramBot {
     const dSl = Math.abs(mid - f.sl!), dTp = Math.abs(f.tp! - mid);
     const sup = [...new Set(f.factors.filter(x => x.score * dir >= 0.2).map(x => methodOf(x.key)).filter(Boolean) as string[])].map(m => M_NAME[m]);
     const tf = HORIZON_TF[f.horizon].tf;
+    const fails = f.pick ? f.waitReasons.map(w => FAIL[w.key]).filter(Boolean) : [];
     const lines = [
+      f.pick ? `⭐ <b>עסקת היום</b> — נבחרה אוטומטית כדי לעמוד במינימום של ${config.dailyPicks.length} עסקאות ביום` : '',
       `${f.direction === 'LONG' ? '🟢' : '🔴'} <b>${f.direction} · ${H_NAME[f.horizon]}</b>`,
       `${esc(st.instrument)} ${f2(f.price)} · איכות ${f.quality}/100`,
       '',
@@ -102,6 +106,7 @@ export class TelegramBot {
       `סיכון/סיכוי: 1:${f2(f.rr)}`,
       sup.length ? `שיטות שתמכו: ${sup.join(', ')}` : '',
       `תוקף: ${6} נרות של ${TF_NAME[tf]} (עד ${timeStr(f.createdAt + expirySec(f.horizon), tz)})`,
+      f.pick ? (fails.length ? `⚠️ לא עברה את כל המסננים: ${fails.join(', ')}. בטחון נמוך מאיתות רגיל — שקלו סיכון קטן יותר.` : '✓ עברה את כל המסננים.') : '',
       st.isProxy ? '\n⚠️ המחיר כרגע הוא PAXG — השתמשו במרחקים בדולרים ולא במחירים.' : '',
       this.link('#forecasts'),
     ];
@@ -112,7 +117,7 @@ export class TelegramBot {
     const o = s.outcome!, pts = pnlPoints(s)!;
     const mins = Math.round((o.exitTime - s.createdAt) / 60);
     return [
-      `${RES[o.result]} · <b>${s.direction} ${H_NAME[s.horizon]}</b>`,
+      `${RES[o.result]} · <b>${s.pick ? '⭐ עסקת היום · ' : ''}${s.direction} ${H_NAME[s.horizon]}</b>`,
       `תוצאה: <b>${LRI(sgn(o.pnlR) + 'R')}</b> (${LRI(sgn(pts) + '$')} לאונקייה)`,
       `כניסה ${f2(s.price)} ← יציאה ${f2(o.exitPrice)} · משך ${mins < 60 ? mins + ' דק׳' : (mins / 60).toFixed(1) + ' שע׳'}`,
     ].join('\n');
@@ -132,6 +137,8 @@ export class TelegramBot {
       t.winRate != null ? `אחוז הצלחה (יעד מול סטופ): <b>${Math.round(t.winRate * 100)}%</b>${t.wins + t.losses < 20 ? ' (מדגם קטן)' : ''}` : '',
       `סה״כ: <b>${LRI(sgn(t.r) + 'R')}</b> (${LRI(sgn(t.pts) + '$')} לאונקייה · ${LRI(sgn(t.pts * 10) + '$')} ב-0.10 לוט)`,
       `ירידה מקסימלית: ${f2(r.maxDrawdownR)}R · רצף הפסדים: ${r.maxLossStreak}`,
+      '',
+      ...r.byKind.filter(k => k.n).map(k => `${k.key === 'pick' ? '⭐ עסקאות היום' : '📈 איתותים רגילים'}: ${k.n} · ✅ ${k.wins} · ❌ ${k.losses} · ${LRI(sgn(k.r) + 'R')}`),
       '',
       '<b>לפי טווח:</b>',
       ...r.byHorizon.filter(h => h.n).map(h => `• ${H_NAME[h.key]}: ${h.n} עסקאות, ${LRI(sgn(h.r) + 'R')}`),

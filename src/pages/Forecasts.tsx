@@ -5,7 +5,7 @@ import { fmt, fmtTime, useForecasts, useResource, useStatus } from '../api';
 import { useI18n } from '../i18n';
 import { Card, DirBadge, Empty, QualityBar, btnCls, cx } from '../components/ui';
 
-interface Hist { stats: { horizon: Horizon; total: number; resolved: number; tp: number; sl: number; expired: number; winRate: number | null; avgR: number | null; reliable: boolean }[]; items: Signal[] }
+interface Hist { stats: { horizon: Horizon | 'pick'; total: number; resolved: number; tp: number; sl: number; expired: number; winRate: number | null; avgR: number | null; reliable: boolean }[]; items: Signal[] }
 
 /** מרחק מנקודת הכניסה — עובר נכון לברוקר גם כשהמחיר המוחלט שונה */
 export const distFromEntry = (f: Forecast, level: number | null) => f.entry && level != null ? Math.abs(level - (f.entry[0] + f.entry[1]) / 2) : null;
@@ -105,6 +105,26 @@ function ForecastCard({ f, onTrade, proxy }: { f: Forecast; onTrade: (f: Forecas
   );
 }
 
+/** עסקאות היום שעוד פתוחות — מוצגות מעל התחזיות */
+function PickCard({ s, proxy }: { s: Signal; proxy: boolean }) {
+  const { t, tm, lang } = useI18n();
+  const below = s.direction === 'LONG';
+  const dSl = Math.abs(s.price - s.sl), dTp = Math.abs(s.tp - s.price);
+  return (
+    <Card className="ring-1 ring-gold-500/40" title={<span className="flex items-center gap-2">⭐ {t('pick.title')} <span className="text-[11px] font-normal text-ink-400">{t('h.' + s.horizon)} · <span className="num">{fmtTime(s.createdAt, lang, true)}</span></span></span>} right={<DirBadge dir={s.direction} size="lg" />}>
+      <div className="mb-3 grid grid-cols-3 gap-2">
+        <div className="rounded-xl bg-ink-800/70 p-2.5"><div className="text-[11px] text-ink-400">{t('demo.entry')}</div><div className="num font-semibold">{proxy ? t('fc.atMarket') : fmt(s.price)}</div></div>
+        <div className="rounded-xl bg-bear/10 p-2.5"><div className="text-[11px] text-ink-400">SL</div><div className="num font-semibold text-bear">{proxy ? '' : fmt(s.sl)}</div><div className="text-[10px] text-ink-400">{t(below ? 'fc.distBelow' : 'fc.distAbove', { d: fmt(dSl) })}</div></div>
+        <div className="rounded-xl bg-bull/10 p-2.5"><div className="text-[11px] text-ink-400">TP</div><div className="num font-semibold text-bull">{proxy ? '' : fmt(s.tp)}</div><div className="text-[10px] text-ink-400">{t(below ? 'fc.distAbove' : 'fc.distBelow', { d: fmt(dTp) })}</div></div>
+      </div>
+      {s.waitReasons?.length
+        ? <div className="rounded-lg border border-gold-500/30 bg-gold-500/10 px-3 py-2 text-xs text-gold-100"><b>{t('pick.failed')}:</b><ul className="mt-1 space-y-0.5">{s.waitReasons.map((w, i) => <li key={i}>• {tm(w)}</li>)}</ul><p className="mt-1 text-gold-200/80">{t('pick.risk')}</p></div>
+        : <p className="text-xs text-bull">{t('pick.allPassed')}</p>}
+      <p className="mt-2 text-[11px] text-ink-400">{t('pick.why')}</p>
+    </Card>
+  );
+}
+
 export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
   const { t, lang } = useI18n();
   const fc = useForecasts();
@@ -113,6 +133,7 @@ export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
   const { data: hist } = useResource<Hist>('/api/forecasts/history?limit=100', ['outcome', 'forecasts']);
   return (
     <div className="space-y-4">
+      {hist?.items.filter(s => s.pick && !s.outcome).map(s => <PickCard key={s.id} s={s} proxy={proxy} />)}
       <div className="grid gap-4 xl:grid-cols-2">
         {HORIZONS.map(h => fc[h] ? <ForecastCard key={h} f={fc[h]!} onTrade={onTrade} proxy={proxy} /> : <Card key={h} title={t('h.' + h)}><Empty>{t('common.loading')}</Empty></Card>)}
       </div>
@@ -126,8 +147,8 @@ export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
             </tr></thead>
             <tbody className="num">
               {hist?.stats.map(s => (
-                <tr key={s.horizon} className="border-b border-ink-800">
-                  <td className="py-2 font-sans">{t('h.' + s.horizon)}</td><td className="text-end">{s.total}</td><td className="text-end">{s.resolved}</td>
+                <tr key={s.horizon} className={cx('border-b border-ink-800', s.horizon === 'pick' && 'bg-gold-500/5')}>
+                  <td className="py-2 font-sans">{s.horizon === 'pick' ? '⭐ ' + t('pick.short') : t('h.' + s.horizon)}</td><td className="text-end">{s.total}</td><td className="text-end">{s.resolved}</td>
                   <td className="text-end"><span className="text-bull">{s.tp}</span> / <span className="text-bear">{s.sl}</span> / {s.expired}</td>
                   <td className="text-end">{s.winRate == null ? '—' : `${Math.round(s.winRate * 100)}%`} {s.winRate != null && !s.reliable && <span className="font-sans text-[10px] text-ink-500">{t('fc.few')}</span>}</td>
                   <td className={cx('text-end', (s.avgR ?? 0) > 0 ? 'text-bull' : (s.avgR ?? 0) < 0 ? 'text-bear' : '')}>{s.avgR == null ? '—' : fmt(s.avgR)}</td>
@@ -148,7 +169,7 @@ export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
               <tbody className="num">
                 {hist.items.map(f => (
                   <tr key={f.id} className="border-b border-ink-800">
-                    <td className="py-2">{fmtTime(f.createdAt, lang, true)}</td><td className="font-sans">{t('h.' + f.horizon)}</td><td><DirBadge dir={f.direction} /></td>
+                    <td className="py-2">{fmtTime(f.createdAt, lang, true)}</td><td className="font-sans">{f.pick && '⭐ '}{t('h.' + f.horizon)}</td><td><DirBadge dir={f.direction} /></td>
                     <td className="text-end">{fmt(f.price)}</td><td className="text-end text-bear">{fmt(f.sl)}</td><td className="text-end text-bull">{fmt(f.tp)}</td><td className="text-end">{f.quality}</td>
                     <td className="text-end font-sans">{f.outcome ? <span className={f.outcome.pnlR > 0 ? 'text-bull' : 'text-bear'}>{t('fc.res.' + f.outcome.result)} <span className="num">({f.outcome.pnlR > 0 ? '+' : ''}{fmt(f.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
                   </tr>

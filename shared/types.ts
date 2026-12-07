@@ -89,7 +89,7 @@ export interface Forecast {
   invalidation: Msg[];
 }
 
-export interface StoredForecast extends Forecast { id: string; /** מקור המחירים בזמן היצירה */ feed?: string }
+export interface StoredForecast extends Forecast { id: string; /** מקור המחירים בזמן היצירה */ feed?: string; /** עסקת היום — נבחרה כי היו פחות מהמינימום היומי; waitReasons = המסננים שלא עברה */ pick?: boolean }
 /** void = מקור המחירים התחלף לפני שהתחזית הסתיימה — לא נספר בסטטיסטיקה */
 export interface ForecastOutcome { id: string; forecastId: string; result: 'tp' | 'sl' | 'expired' | 'void'; exitPrice: number; exitTime: number; pnlR: number }
 

@@ -20,6 +20,10 @@ export const config = {
   },
   // כתובת האתר לקישורים בהודעות (Railway מגדיר RAILWAY_PUBLIC_DOMAIN אוטומטית)
   publicUrl: env('PUBLIC_URL') || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : ''),
+  // מינימום עסקאות ביום: בשעות האלה (שעון ישראל, ימים א׳–ה׳ בלילה עד ו׳) — אם היו פחות איתותים מהמספר הסידורי, נבחרת "עסקת היום".
+  // DAILY_PICKS=off מבטל. דוגמה: DAILY_PICKS=10:00,16:00
+  dailyPicks: (env('DAILY_PICKS') || '10:00,16:00').toLowerCase() === 'off' ? [] : (env('DAILY_PICKS') || '10:00,16:00').split(/[,\s]+/).filter(x => /^\d{1,2}:\d{2}$/.test(x)).map(x => { const [h, m] = x.split(':').map(Number); return h * 60 + m; }).sort((a, b) => a - b),
+  dailyPickTz: env('DAILY_PICKS_TZ') || env('TELEGRAM_TZ') || 'Asia/Jerusalem',
   newsKey: env('NEWS_API_KEY'),
 };
 

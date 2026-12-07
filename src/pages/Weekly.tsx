@@ -48,7 +48,7 @@ function Curve({ points }: { points: { t: number; r: number }[] }) {
 }
 
 export function WeeklyPage() {
-  const { t, lang } = useI18n();
+  const { t, tm, lang } = useI18n();
   const [from, setFrom] = useState(() => weekStart(Date.now() / 1000));
   const to = addWeeks(from, 1);
   const { data, error } = useWeekSignals(from, to);
@@ -134,8 +134,8 @@ export function WeeklyPage() {
           <Card title={t('wk.byHorizon')}>
             <table className="w-full text-sm">
               <thead className="text-xs text-ink-400"><tr className="border-b border-ink-700"><th className="py-2 text-start">⏱</th><th className="text-end">{t('wk.signals')}</th><th className="text-end">TP / SL / ⌛</th><th className="text-end">{t('fc.win')}</th><th className="text-end">R</th></tr></thead>
-              <tbody className="num">{r.byHorizon.filter(h => h.n).map(h => (
-                <tr key={h.key} className="border-b border-ink-800"><td className="py-2 font-sans">{t('h.' + h.key)}</td><td className="text-end">{h.n}</td>
+              <tbody className="num">{[...(r.byKind.some(k => k.key === 'pick' && k.n) ? r.byKind.filter(k => k.n).map(k => ({ ...k, label: t('wk.kind.' + k.key) })) : []), ...r.byHorizon.filter(h => h.n).map(h => ({ ...h, label: t('h.' + h.key) }))].map(h => (
+                <tr key={h.label} className={cx('border-b border-ink-800', (h.key === 'pick' || h.key === 'signal') && 'bg-gold-500/5')}><td className="py-2 font-sans">{h.label}</td><td className="text-end">{h.n}</td>
                   <td className="text-end"><span className="text-bull">{h.wins}</span> / <span className="text-bear">{h.losses}</span> / {h.expired}</td>
                   <td className="text-end">{h.winRate == null ? '—' : `${Math.round(h.winRate * 100)}%`}</td><td className={cx('text-end', tone(h.r))}>{sign(h.r)}</td></tr>
               ))}</tbody>
@@ -179,7 +179,7 @@ export function WeeklyPage() {
                   const sup = s.factors.filter(f => f.score * (s.direction === 'LONG' ? 1 : -1) >= 0.2).map(f => methodOf(f.key)).filter(Boolean) as string[];
                   return (<Fragment key={s.id}>
                     <tr className="cursor-pointer border-b border-ink-800 hover:bg-ink-800/40" onClick={() => setOpen(open === s.id ? null : s.id)}>
-                      <td className="py-2">{fmtTime(s.createdAt, lang, true)}</td><td className="font-sans">{t('h.' + s.horizon)}</td><td><DirBadge dir={s.direction} /></td>
+                      <td className="py-2">{fmtTime(s.createdAt, lang, true)}</td><td className="font-sans">{s.pick && <span title={t('pick.title')}>⭐ </span>}{t('h.' + s.horizon)}</td><td><DirBadge dir={s.direction} /></td>
                       <td className="text-end">{fmt(s.price)}</td><td className="text-end text-bear">{fmt(s.sl)}</td><td className="text-end text-bull">{fmt(s.tp)}</td>
                       <td className="text-end">{s.outcome ? fmt(s.outcome.exitPrice) : '—'}</td>
                       <td className="text-end font-sans">{s.outcome ? <span className={tone(s.outcome.pnlR)}>{t('fc.res.' + s.outcome.result)} <span className="num">({sign(s.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
@@ -188,6 +188,7 @@ export function WeeklyPage() {
                     </tr>
                     {open === s.id && (
                       <tr className="border-b border-ink-800 bg-ink-850/60"><td colSpan={10} className="px-3 py-2 font-sans text-xs text-ink-300">
+                        {s.pick && <div className="mb-1 text-gold-300">⭐ {t('pick.title')}{s.waitReasons?.length ? ' — ' + t('pick.failed') + ': ' + s.waitReasons.map(w => tm(w)).join(' · ') : ''}</div>}
                         {t('fc.quality')}: <b className="num">{s.quality}</b> · R:R <b className="num">1:{fmt(s.rr, 1)}</b> · {t('wk.supportedBy')}: {sup.length ? [...new Set(sup)].map(methodName).join(', ') : '—'}
                       </td></tr>
                     )}
