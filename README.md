@@ -14,17 +14,20 @@
 | חשבון דמו עם מגבלות סיכון, יומן מסחר, מחשבון ניהול סיכונים | ✅ |
 | חדשות ויומן כלכלי · אנליסט AI · Backtesting · התראות טלגרם/מייל · MT5 (דמו) | שלבים הבאים |
 
+**במצב משיכה (Twelve Data):** השרת מושך רק נרות דקה (בקשה אחת בכל עדכון) ובונה מהם את שאר טווחי הזמן. SL/TP בדמו נבדקים גם מול הגבוה/נמוך של כל נר דקה וממומשים במחיר ה-SL. בסוף שבוע השרת בודק רק כל 10 דקות כדי לחסוך מכסה.
+
 **עקרונות:** הניתוח מחושב באלגוריתמים (לא מודל שפה), רק על נרות סגורים (ללא look-ahead). אין הצגת "הסתברות הצלחה" — רק אחוז הצלחה שנמדד בפועל על תחזיות שנשמרו. בניתוק ממקור הנתונים לא נוצרים איתותים ועסקאות דמו נחסמות. נתונים מדומים מסומנים בבאנר אדום.
 
 ## מקורות נתונים
 | ספק | מה | עלות | משתנים |
 |---|---|---|---|
-| **OANDA** (מומלץ) | XAU/USD אמיתי בזמן אמת | חשבון practice חינם, דורש מפתח API | `OANDA_API_TOKEN`, `OANDA_ACCOUNT_ID`, `OANDA_ENV=practice` |
+| **OANDA** | XAU/USD אמיתי בזמן אמת | חשבון practice חינם. **לא זמין ללקוחות OANDA Global Markets** (כנראה כולל ישראל) | `OANDA_API_TOKEN`, `OANDA_ACCOUNT_ID`, `OANDA_ENV=practice` |
+| **Twelve Data** | XAU/USD אמיתי. בתוכנית החינמית מתעדכן כל ~2 דקות (לא בזמן אמת), ללא Bid/Ask | חינם עד 800 בקשות ביום; זמן אמת במנוי | `TWELVEDATA_API_KEY`, `TWELVEDATA_POLL_SEC` (ברירת מחדל 120) |
 | Binance PAXG/USDT | **קירוב** (טוקן מגובה זהב, לא XAU/USD) — מסומן כ-proxy | חינם, בלי מפתח | ברירת מחדל כשאין OANDA |
 | simulated | נתונים מדומים לפיתוח בלבד | — | `DATA_PROVIDER=simulated` |
 
 ## הגדרה ב-Railway
-1. Railway → השירות → **Variables** → הוסיפו `OANDA_API_TOKEN` ו-`OANDA_ACCOUNT_ID` (מ-OANDA → Manage API Access).
+1. Railway → השירות → **Variables** → הוסיפו `TWELVEDATA_API_KEY` (מ-twelvedata.com → API Keys), או לחלופין `OANDA_API_TOKEN` + `OANDA_ACCOUNT_ID`.
 2. מסד נתונים קבוע (מומלץ, אחרת ההיסטוריה נמחקת בכל פריסה):
    - צרו פרויקט ב-[Supabase](https://supabase.com), SQL Editor → הדביקו את `supabase/schema.sql` → Run.
    - הוסיפו `SUPABASE_URL` ו-`SUPABASE_SERVICE_ROLE_KEY` ל-Variables.

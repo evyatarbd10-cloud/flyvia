@@ -3,10 +3,16 @@ import type { Candle, TF, Tick } from '../../shared/types';
 export interface FeedState { connected: boolean; marketOpen?: boolean; error?: string | null }
 
 export interface Provider {
-  name: 'oanda' | 'binance' | 'simulated';
+  name: 'oanda' | 'binance' | 'simulated' | 'twelvedata';
   instrument: string;
   isProxy: boolean;
   simulated: boolean;
+  /** מרווח משיכה בשניות (ברירת מחדל 5). ספק בלי זרם מחירים קובע כאן את קצב העדכון */
+  pollSec?: number;
+  /** האם יש מחירי Bid/Ask אמיתיים (ברירת מחדל: כן) */
+  quotes?: boolean;
+  /** למשוך רק נרות דקה ולבנות מהם את שאר טווחי הזמן (חוסך בקשות) */
+  aggregate?: boolean;
   fetchCandles(tf: TF, count: number): Promise<Candle[]>;
   /** מתחיל זרם מחירים; מחזיר פונקציית עצירה */
   startTicks(onTick: (t: Tick) => void, onState: (s: FeedState) => void): () => void;

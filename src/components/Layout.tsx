@@ -103,6 +103,7 @@ export function Layout({ page, setPage, children }: { page: Page; setPage: (p: P
           {socket && market && !market.connected && <Banner tone="red">⛔ {t('banner.down')}{market.error ? ` (${market.error})` : ''}</Banner>}
           {market?.connected && !market.marketOpen && <Banner tone="gold">{t('banner.closed')}</Banner>}
           {market?.isProxy && <Banner tone="gold">{t('banner.proxy')}</Banner>}
+          {market?.pollSec && market.pollSec > 15 && <Banner tone="muted">⏱ {t('banner.polling', { n: market.pollSec })}</Banner>}
           {status && !status.storage.persistent && <Banner tone="muted">{t('banner.storage')}</Banner>}
         </div>
 

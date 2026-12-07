@@ -93,10 +93,14 @@ export interface StoredForecast extends Forecast { id: string }
 export interface ForecastOutcome { id: string; forecastId: string; result: 'tp' | 'sl' | 'expired'; exitPrice: number; exitTime: number; pnlR: number }
 
 export interface ProviderStatus {
-  provider: 'oanda' | 'binance' | 'simulated';
+  provider: 'oanda' | 'binance' | 'simulated' | 'twelvedata';
   instrument: string;
   isProxy: boolean; // true = לא XAU/USD ישירות
   simulated: boolean;
+  /** null = זרם בזמן אמת; אחרת המחיר מתעדכן כל N שניות */
+  pollSec: number | null;
+  /** האם יש Bid/Ask אמיתיים (אחרת אין נתון מרווח) */
+  quotes: boolean;
   connected: boolean;
   marketOpen: boolean;
   lastTick: number | null;

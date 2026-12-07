@@ -15,6 +15,7 @@ export function SystemPage() {
         {row('sys.provider', market.provider + (market.simulated ? ' ⚠' : ''), market.simulated ? 'bad' : undefined)}
         {row('sys.instrument', market.instrument)}
         {row('sys.connected', market.connected ? t('sys.yes') : t('sys.no'), market.connected ? 'ok' : 'bad')}
+        {row('sys.updates', market.pollSec ? t('sys.everyN', { n: market.pollSec }) : t('sys.stream'))}
         {row('sys.marketOpen', market.marketOpen ? t('sys.open') : t('sys.closed'))}
         {row('sys.lastTick', <span className="num">{fmtTime(market.lastTick, lang, true)}</span>)}
         {row('sys.lastCandle', <span className="num">{fmtTime(market.lastCandleUpdate, lang, true)}</span>)}

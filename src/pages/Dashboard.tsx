@@ -40,7 +40,7 @@ export function Dashboard({ go }: { go: (p: 'forecasts' | 'analysis') => void })
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Stat label={t('price.high')} value={fmt(day?.high)} />
             <Stat label={t('price.low')} value={fmt(day?.low)} />
-            <Stat label={t('price.spread')} value={tick ? fmt(tick.ask - tick.bid) : '—'} />
+            <Stat label={t('price.spread')} value={market && !market.quotes ? <span className="text-sm text-ink-400">{t('price.noQuotes')}</span> : tick ? fmt(tick.ask - tick.bid) : '—'} />
             <div className="rounded-xl bg-ink-800/80 px-3 py-2.5">
               <div className="text-[11px] text-ink-400">{t('state.title')} · {t('tf.' + tf)}</div>
               <div className="mt-1">{analysis ? <StateBadge state={analysis.state} /> : '—'}</div>

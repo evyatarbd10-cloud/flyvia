@@ -1,7 +1,7 @@
 /* חשבון דמו — כסף וירטואלי בלבד. אין שום חיבור לכסף אמיתי.
    כל פעולה נשמרת כאירוע append-only; מצב החשבון מחושב מחדש מהאירועים, כך שאי אפשר "לתקן" עסקה בדיעבד. */
 import { EventEmitter } from 'node:events';
-import type { Forecast, Horizon } from '../shared/types';
+import type { Candle, Forecast, Horizon } from '../shared/types';
 import { DEFAULT_SPEC, pnlUsd } from '../shared/risk';
 import type { MarketHub } from './market';
 import type { Forecaster } from './forecaster';
@@ -41,6 +41,8 @@ export class DemoService extends EventEmitter {
   async init() {
     for (const r of await store.load('demo_events')) this.apply(r.client_id as string, r.payload as Ev, r.created_at);
     this.hub.on('tick', () => this.checkStops());
+    // גם בין עדכוני מחיר: נר דקה שנגע ב-SL/TP (חשוב לספק שמתעדכן כל כמה דקות)
+    this.hub.on('closed', (tf: string, k: Candle) => { if (tf === '1m') this.checkCandle(k); });
   }
 
   private apply(clientId: string, e: Ev, createdAt: string) {
@@ -152,7 +154,7 @@ export class DemoService extends EventEmitter {
       return { ok: false as const, error: code, p };
     };
     const t = this.hub.tick;
-    if (!this.hub.isLive() || !t || Date.now() / 1000 - t.time > 15) return reject('e.noLivePrice');
+    if (!this.hub.isLive() || !t || Date.now() / 1000 - t.time > this.hub.maxPriceAge()) return reject('e.noLivePrice');
     if (req.side !== 'buy' && req.side !== 'sell') return reject('e.badSide');
     const lots = Math.round(Number(req.lots) * 100) / 100;
     if (!(lots >= DEFAULT_SPEC.minLot) || lots > DEFAULT_SPEC.maxLot) return reject('e.badLots');
@@ -197,6 +199,26 @@ export class DemoService extends EventEmitter {
     return { ok: true as const, pnl };
   }
 
+  /** SL/TP לפי הגבוה/נמוך של נר דקה שנפתח אחרי הפוזיציה. אם שניהם בנר אחד — מניחים SL (שמרני) */
+  private async checkCandle(k: Candle) {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      for (const a of this.accounts.values()) {
+        for (const p of [...a.positions]) {
+          if (k.time < p.openedAt) continue;
+          const buy = p.side === 'buy';
+          const hitSL = buy ? k.low <= p.sl : k.high >= p.sl;
+          const hitTP = p.tp !== null && (buy ? k.high >= p.tp : k.low <= p.tp);
+          if (hitSL) {
+            const gap = buy ? k.open < p.sl : k.open > p.sl; // נפתח מעבר לסטופ ⇒ מילוי במחיר הפתיחה
+            await this.close(a.clientId, p.id, 'sl', r2(gap ? k.open : p.sl));
+          } else if (hitTP) await this.close(a.clientId, p.id, 'tp', p.tp!);
+        }
+      }
+    } catch (e: any) { console.error('demo candle stops', e.message); } finally { this.busy = false; }
+  }
+
   private busy = false;
   private async checkStops() {
     const t = this.hub.tick;
@@ -208,7 +230,8 @@ export class DemoService extends EventEmitter {
           const px = p.side === 'buy' ? t.bid : t.ask;
           const hitSL = p.side === 'buy' ? px <= p.sl : px >= p.sl;
           const hitTP = p.tp !== null && (p.side === 'buy' ? px >= p.tp : px <= p.tp);
-          if (hitSL) await this.close(a.clientId, p.id, 'sl', r2(px)); // סטופ ממומש במחיר בפועל (כולל פער)
+          // זרם: מילוי במחיר בפועל (כולל פער). משיכה: המחיר עבר דרך ה-SL בין העדכונים ⇒ מילוי ב-SL
+          if (hitSL) await this.close(a.clientId, p.id, 'sl', r2(this.hub.provider.pollSec ? p.sl : px));
           else if (hitTP) await this.close(a.clientId, p.id, 'tp', p.tp!);
         }
       }
