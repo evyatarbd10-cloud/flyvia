@@ -35,7 +35,8 @@ function fileStore(): Store {
 
 /** הסבר קצר לשגיאות נפוצות בהגדרה */
 function explain(status: number, body: string) {
-  if (status === 401 || status === 403) return 'המפתח לא תקין — יש להשתמש ב-secret / service_role key (לא ב-anon / publishable)';
+  if (status === 401) return 'המפתח לא תקין — יש להשתמש ב-secret / service_role key (לא ב-anon / publishable)';
+  if (status === 403 || /permission denied|42501/i.test(body)) return 'אין הרשאה לטבלה — יש להריץ ב-SQL Editor את שורות ה-grant מסוף supabase/schema.sql. ' + body.slice(0, 120);
   if (status === 404 || /relation .* does not exist|PGRST205|Could not find the table/i.test(body)) return 'הטבלאות לא קיימות — יש להריץ את supabase/schema.sql ב-SQL Editor';
   return body.slice(0, 200);
 }

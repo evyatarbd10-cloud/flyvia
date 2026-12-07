@@ -39,3 +39,8 @@ begin
     execute format('alter table %I enable row level security', t);
   end loop;
 end $$;
+
+-- הרשאות לשרת: בפרויקטים חדשים טבלאות לא נחשפות אוטומטית ל-Data API.
+-- רק קריאה והוספה — בלי update/delete.
+grant usage on schema public to service_role;
+grant select, insert on forecasts, forecast_outcomes, demo_events to service_role;
