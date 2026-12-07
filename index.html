@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FlyVia — כמה שיותר עולם בתקציב שלך</title>
+  <meta name="description" content="FlyVia בונה לכם טיול מרובה יעדים לפי התקציב: כמה שיותר יעדים, או לפי מה שאתם אוהבים לעשות — מסיבות, חופים, טבע ועוד.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈️</text></svg>">
+</head>
+<body>
+  <header class="topbar">
+    <a class="logo" href="#top">✈️ <span>Fly</span>Via</a>
+    <nav>
+      <a href="#planner">בניית טיול</a>
+      <a href="#explore">חוקר טיסות</a>
+      <a href="#how">איך זה עובד</a>
+    </nav>
+  </header>
+
+  <section class="hero" id="top">
+    <div class="hero-inner">
+      <h1>כמה שיותר עולם,<br><em>בתקציב שיש לכם.</em></h1>
+      <p>אומרים לנו כמה כסף יש לכם לטיסות וכמה זמן — ואנחנו בונים מסלול רב-יעדים שממקסם את מספר היעדים, או מתאים את הטיול למה שאתם אוהבים: מסיבות, חופים, טבע, אוכל ועוד.</p>
+    </div>
+  </section>
+
+  <main>
+    <!-- ───────── מתכנן ───────── -->
+    <section class="card planner" id="planner">
+      <div class="mode-tabs" role="tablist">
+        <button type="button" class="mode active" data-mode="max" role="tab">
+          <b>🌍 מקסימום יעדים</b><small>הכי הרבה מקומות לכל שקל</small>
+        </button>
+        <button type="button" class="mode" data-mode="interests" role="tab">
+          <b>🎯 לפי חוויות</b><small>מסיבות, חופים, טבע…</small>
+        </button>
+        <button type="button" class="mode" data-mode="destinations" role="tab">
+          <b>📍 לפי יעדים שבחרתי</b><small>המסלול הזול ביותר ביניהם</small>
+        </button>
+      </div>
+
+      <form id="planForm" autocomplete="off">
+        <div class="grid">
+          <label>יוצאים מ־
+            <select id="origin"></select>
+          </label>
+          <label>תקציב לטיסות (לכל הנוסעים)
+            <div class="money-input">
+              <input type="number" id="budget" min="100" step="100" value="5000" required>
+              <select id="currency">
+                <option value="ILS">₪</option>
+                <option value="USD">$</option>
+                <option value="EUR">€</option>
+              </select>
+            </div>
+          </label>
+          <label>מספר נוסעים
+            <input type="number" id="travelers" min="1" max="9" value="1" required>
+          </label>
+          <label>תאריך יציאה
+            <input type="date" id="startDate" required>
+          </label>
+          <label>אורך הטיול (ימים)
+            <input type="number" id="tripDays" min="2" max="90" value="14" required>
+          </label>
+          <label>מינימום ימים בכל יעד
+            <input type="number" id="stayDays" min="1" max="30" value="3" required>
+          </label>
+        </div>
+
+        <div class="block" id="interestsBlock" hidden>
+          <h3 id="interestsTitle">מה בא לכם לעשות בטיול?</h3>
+          <div class="chips" id="interestChips"></div>
+        </div>
+
+        <div class="block" id="mustBlock" hidden>
+          <h3>לאן אתם חייבים להגיע?</h3>
+          <div class="must-picker">
+            <input type="text" id="mustInput" list="destList" placeholder="הקלידו עיר או מדינה…">
+            <datalist id="destList"></datalist>
+            <button type="button" class="btn ghost" id="mustAdd">הוספה</button>
+          </div>
+          <div class="chips" id="mustChips"></div>
+          <label class="check"><input type="checkbox" id="fillExtras" checked> אם נשאר תקציב — הוסיפו יעדים נוספים בדרך</label>
+        </div>
+
+        <div class="block">
+          <h3>אזורים <small>(בלי בחירה = כל העולם)</small></h3>
+          <div class="chips" id="regionChips"></div>
+        </div>
+
+        <div class="options">
+          <label class="check"><input type="checkbox" id="roundTrip" checked> לחזור הביתה בסוף הטיול</label>
+          <label class="check"><input type="checkbox" id="includeStay"> לכלול בתקציב עלות שהייה משוערת (לינה, אוכל)</label>
+        </div>
+
+        <button class="btn primary big" type="submit" id="planBtn">✈️ בנו לי טיול</button>
+      </form>
+    </section>
+
+    <!-- ───────── תוצאות ───────── -->
+    <section id="results" hidden>
+      <div class="results-head">
+        <h2 id="resultsTitle"></h2>
+        <div class="results-actions">
+          <button type="button" class="btn ghost" id="shareBtn">🔗 העתקת קישור</button>
+          <button type="button" class="btn ghost" onclick="window.print()">🖨️ הדפסה</button>
+        </div>
+      </div>
+      <div class="option-tabs" id="optionTabs"></div>
+      <div class="alert" id="resultsAlert" hidden></div>
+      <div class="result-layout">
+        <div class="card summary" id="summary"></div>
+        <div class="card map-card"><div id="map"></div></div>
+      </div>
+      <div class="card"><ol class="timeline" id="timeline"></ol></div>
+    </section>
+
+    <!-- ───────── חוקר טיסות ───────── -->
+    <section class="card" id="explore">
+      <h2>🔎 חוקר טיסות — לאן אפשר לטוס מכאן?</h2>
+      <p class="muted">כל היעדים במאגר, עם מחיר משוער מנקודת היציאה ובתאריך שבחרתם למעלה. לחצו על יעד כדי להוסיף אותו לטיול.</p>
+      <div class="explore-filters">
+        <label>סוג
+          <select id="exType">
+            <option value="0">כיוון אחד</option>
+            <option value="7">הלוך-חזור (שבוע)</option>
+            <option value="14">הלוך-חזור (שבועיים)</option>
+          </select>
+        </label>
+        <label>אזור
+          <select id="exRegion"><option value="">כל העולם</option></select>
+        </label>
+        <label>מחיר מקסימלי לנוסע
+          <input type="number" id="exMax" placeholder="ללא הגבלה" min="0" step="100">
+        </label>
+        <label>מיון
+          <select id="exSort">
+            <option value="price">הכי זול</option>
+            <option value="dist">הכי קרוב</option>
+            <option value="match">הכי מתאים לחוויות</option>
+            <option value="name">א־ב</option>
+          </select>
+        </label>
+      </div>
+      <div class="chips small" id="exInterestChips"></div>
+      <div class="explore-grid" id="exploreGrid"></div>
+    </section>
+
+    <section class="card how" id="how">
+      <h2>איך זה עובד?</h2>
+      <div class="how-grid">
+        <div><span>1</span><h4>מגדירים תקציב וזמן</h4><p>כמה כסף יש לכם לטיסות, כמה ימים, וכמה ימים לפחות אתם רוצים בכל מקום.</p></div>
+        <div><span>2</span><h4>בוחרים איך לבנות</h4><p>מקסימום יעדים, לפי חוויות (מסיבות, חופים, טבע…), או לפי רשימת יעדים שחשוב לכם להגיע אליהם.</p></div>
+        <div><span>3</span><h4>האלגוריתם מחשב</h4><p>אלפי שילובים של מסלולים נבדקים — כולל עונתיות (חופים בחורף? סקי בקיץ?) ושוקי לואו-קוסט — ונבחרות 3 אופציות שונות.</p></div>
+        <div><span>4</span><h4>מזמינים</h4><p>לכל טיסה יש קישור ישיר ל-Google Flights ו-Skyscanner לבדיקת המחיר העדכני וההזמנה.</p></div>
+      </div>
+      <p class="disclaimer">⚠️ המחירים באתר הם <b>הערכה</b> המבוססת על מרחק, שוקי לואו-קוסט, עונה וזמן עד ההמראה — לא מחירים בזמן אמת. המחיר הסופי ייקבע באתר ההזמנה.</p>
+    </section>
+  </main>
+
+  <footer>FlyVia · נבנה באהבה לטיילים ✈️</footer>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="js/data.js"></script>
+  <script src="js/pricing.js"></script>
+  <script src="js/planner.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
