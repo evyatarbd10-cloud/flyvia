@@ -71,8 +71,8 @@ export function StateBadge({ state }: { state: 'bullish' | 'bearish' | 'range' }
   return <span className={cx('rounded-lg px-2.5 py-1 text-sm font-bold', tone)}>{state === 'bullish' ? '▲ ' : state === 'bearish' ? '▼ ' : '↔ '}{t('state.' + state)}</span>;
 }
 
-export function QualityBar({ value }: { value: number }) {
-  const color = value >= 70 ? 'bg-bull' : value >= 55 ? 'bg-gold-500' : 'bg-ink-400';
+export function QualityBar({ value, muted }: { value: number; muted?: boolean }) {
+  const color = muted ? 'bg-ink-500' : value >= 70 ? 'bg-bull' : value >= 55 ? 'bg-gold-500' : 'bg-ink-400';
   return (
     <div className="flex items-center gap-2">
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-ink-700"><div className={cx('h-full rounded-full transition-all duration-700', color)} style={{ width: `${value}%` }} /></div>

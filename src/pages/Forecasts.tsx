@@ -10,10 +10,25 @@ interface Hist { stats: { horizon: Horizon; total: number; resolved: number; tp:
 /** מרחק מנקודת הכניסה — עובר נכון לברוקר גם כשהמחיר המוחלט שונה */
 export const distFromEntry = (f: Forecast, level: number | null) => f.entry && level != null ? Math.abs(level - (f.entry[0] + f.entry[1]) / 2) : null;
 
+/** מה צריך לקרות כדי שיופיע איתות — נגזר מסיבות ה-WAIT שהמנוע שמר, בלי לשנות את התחזית */
+function waitTriggers(f: Forecast) {
+  const lean = f.score >= 0.1 ? 1 : f.score <= -0.1 ? -1 : 0;
+  const dir = lean === 1 ? 'LONG' : 'SHORT';
+  const out: { key: string; p?: Record<string, string | number> }[] = [];
+  for (const w of f.waitReasons) {
+    if (w.key === 'w.noRoom' && lean) out.push({ key: lean === 1 ? 'fc.trg.above' : 'fc.trg.below', p: { dir, tf: f.tf, lvl: fmt(Number(w.p?.lvl)) } });
+    else if (w.key === 'w.htf' && lean) out.push({ key: 'fc.trg.htf', p: { dir, htf: f.htf } });
+    else if (w.key === 'w.overbought' || w.key === 'w.oversold') out.push({ key: 'fc.trg.rsi', p: { dir } });
+    else if (w.key === 'w.weak' || w.key === 'w.mixed') out.push({ key: 'fc.trg.score', p: { s: fmt(Math.abs(f.score), 2), q: f.quality } });
+  }
+  return { lean, items: out.filter((x, i) => out.findIndex(y => y.key === x.key) === i) };
+}
+
 function ForecastCard({ f, onTrade, proxy }: { f: Forecast; onTrade: (f: Forecast) => void; proxy: boolean }) {
   const { t, tm, lang } = useI18n();
   const dSl = distFromEntry(f, f.sl), dTp = distFromEntry(f, f.tp);
   const below = f.direction === 'LONG';
+  const wait = f.direction === 'WAIT' && f.factors.length > 0 ? waitTriggers(f) : null;
   return (
     <Card title={<span className="flex items-center gap-2">{t('h.' + f.horizon)} <span className="text-[11px] font-normal text-ink-400">{t('fc.basedOn', { tf: f.tf, htf: f.htf })}</span></span>} right={<DirBadge dir={f.direction} size="lg" />}>
       {f.direction !== 'WAIT' && (
@@ -34,9 +49,9 @@ function ForecastCard({ f, onTrade, proxy }: { f: Forecast; onTrade: (f: Forecas
 
       {f.factors.length > 0 && (
         <div className="mb-3">
-          <div className="mb-1 flex justify-between text-xs text-ink-300"><span>{t('fc.quality')}</span></div>
-          <QualityBar value={f.quality} />
-          <p className="mt-1 text-[11px] text-ink-400">{t('fc.qualityNote')}</p>
+          <div className="mb-1 flex justify-between text-xs text-ink-300"><span>{t(wait ? 'fc.agreement' : 'fc.quality')}</span></div>
+          <QualityBar value={f.quality} muted={!!wait} />
+          <p className="mt-1 text-[11px] text-ink-400">{t(wait ? 'fc.agreementNote' : 'fc.qualityNote')}</p>
         </div>
       )}
       <p className="mb-3 rounded-lg bg-ink-800/50 px-3 py-2 text-[11px] text-ink-400"><b className="text-ink-300">{t('fc.prob')}:</b> {t('fc.probNone')}</p>
@@ -45,6 +60,19 @@ function ForecastCard({ f, onTrade, proxy }: { f: Forecast; onTrade: (f: Forecas
         <div className="mb-3">
           <h3 className="mb-1 text-xs font-semibold text-gold-300">{t('fc.waitWhy')}</h3>
           <ul className="space-y-1 text-sm text-ink-200">{f.waitReasons.map((w, i) => <li key={i}>• {tm(w)}</li>)}</ul>
+        </div>
+      )}
+      {wait && (
+        <div className="mb-3 rounded-lg border border-ink-700 bg-ink-800/50 px-3 py-2 text-sm">
+          <div className="mb-1 text-xs">
+            <span className="text-ink-400">{t('fc.lean')}: </span>
+            {wait.lean ? <b className={wait.lean === 1 ? 'text-bull' : 'text-bear'}>{wait.lean === 1 ? 'LONG ▲' : 'SHORT ▼'}</b> : <b className="text-ink-300">{t('fc.leanNone')}</b>}
+          </div>
+          {wait.items.length > 0 && <>
+            <div className="text-xs font-semibold text-gold-300">{t('fc.trg.title')}</div>
+            <ul className="mt-1 space-y-0.5 text-ink-200">{wait.items.map(x => <li key={x.key}>→ {t(x.key, x.p)}</li>)}</ul>
+            <p className="mt-1 text-[10px] text-ink-500">{t('fc.trg.note')}</p>
+          </>}
         </div>
       )}
 

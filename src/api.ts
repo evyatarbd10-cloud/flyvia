@@ -39,12 +39,14 @@ function connect(retry = 0) {
 connect();
 
 /* ───── hooks ───── */
-export interface StatusPayload { market: ProviderStatus; tick: Tick | null; storage: { kind: string; persistent: boolean; error: string | null }; services: { id: string; configured: boolean; required: string | null; paid: boolean; phase: number }[]; serverTime: number }
+export interface StatusPayload { market: ProviderStatus; tick: Tick | null; storage: { kind: string; persistent: boolean; error: string | null }; services: { id: string; configured: boolean; required: string | null; paid: boolean; phase: number }[]; telegram?: TelegramStatus; serverTime: number }
+export interface TelegramStatus { configured: boolean; username: string | null; chats: number; horizons: string[]; lastError: string | null; lastSent: number | null }
 
 export function useStatus() {
   const [status, setStatus] = useState<StatusPayload | null>(null);
   const [market, setMarket] = useState<ProviderStatus | null>(null);
   const [socket, setSocket] = useState(socketUp);
+  const [nonce, setNonce] = useState(0);
   useEffect(() => {
     const load = () => api<StatusPayload>('/api/status').then(s => { setStatus(s); setMarket(s.market); }).catch(() => {});
     load();
@@ -54,8 +56,8 @@ export function useStatus() {
     ];
     setSocket(socketUp); // ייתכן שהחיבור נפתח לפני ההרשמה
     return () => offs.forEach(f => f());
-  }, []);
-  return { status, market, socket };
+  }, [nonce]);
+  return { status, market, socket, reload: () => setTimeout(() => setNonce(n => n + 1), 2500) };
 }
 
 export function useTick() {

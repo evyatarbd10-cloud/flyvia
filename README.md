@@ -51,3 +51,15 @@ DATA_PROVIDER=simulated npm run dev
 - `server/` — Express + WebSocket, ספקי נתונים, שמירת תחזיות, חשבון דמו
 - `src/` — React + Tailwind + Lightweight Charts
 - `supabase/schema.sql` — טבלאות append-only (טריגר חוסם UPDATE/DELETE)
+
+## התראות טלגרם
+
+הבוט שולח לטלפון: כל עסקה פוטנציאלית (LONG/SHORT, כניסה, SL/TP ומרחקים בדולרים), את התוצאה שלה כשהיא נסגרת, סיכום שבועי ביום שישי אחרי סגירת השוק, והתראה כשמקור הנתונים מתנתק או עובר ל-PAXG.
+
+1. בטלגרם: `@BotFather` ← `/newbot` ← מקבלים טוקן.
+2. ב-Railway ← Variables: `TELEGRAM_BOT_TOKEN`.
+3. שולחים `/start` לבוט, והוא עונה עם מספר הצ'אט.
+4. ב-Railway: `TELEGRAM_CHAT_ID` עם המספר הזה. כמה צ'אטים מופרדים בפסיק.
+5. בעמוד "מערכת" באתר: "שלח הודעת בדיקה".
+
+הבוט עונה רק לצ'אטים שמופיעים ב-`TELEGRAM_CHAT_ID`. פקודות: `/status`, `/week`.

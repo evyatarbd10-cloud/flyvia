@@ -1,10 +1,48 @@
-import { fmtTime, useStatus } from '../api';
+import { useState } from 'react';
+import { ApiError, api, fmtTime, useStatus, type TelegramStatus } from '../api';
 import { useI18n } from '../i18n';
-import { Card, Empty, cx } from '../components/ui';
+import { Card, Empty, btnCls, cx } from '../components/ui';
+
+function TelegramCard({ tg, onSent }: { tg: TelegramStatus; onSent: () => void }) {
+  const { t, lang } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const test = async () => {
+    setBusy(true); setMsg(null);
+    try { await api('/api/telegram/test', { method: 'POST' }); setMsg({ ok: true, text: t('tg.sent') }); onSent(); }
+    catch (e) { setMsg({ ok: false, text: t(e instanceof ApiError ? e.code : 'e.network') }); }
+    finally { setBusy(false); }
+  };
+  const ready = tg.configured && tg.chats > 0 && !tg.lastError;
+  const row = (k: string, v: React.ReactNode, tone?: 'ok' | 'bad') => (
+    <div className="flex justify-between gap-3 border-b border-ink-800 py-2 text-sm"><span className="shrink-0 text-ink-400">{t(k)}</span><span className={cx('text-end', tone === 'ok' && 'text-bull', tone === 'bad' && 'text-bear')}>{v}</span></div>
+  );
+  return (
+    <Card title={t('tg.title')} right={<span className={cx('rounded px-2 py-0.5 text-[11px]', ready ? 'bg-bull/15 text-bull' : 'bg-ink-700 text-ink-300')}>{ready ? t('tg.active') : tg.configured ? t('tg.partial') : t('sys.notConfigured')}</span>}>
+      <p className="mb-2 text-xs text-ink-400">{t('tg.what')}</p>
+      {tg.configured && <>
+        {row('tg.bot', tg.username ? <a className="text-gold-300 underline" href={`https://t.me/${tg.username}`} target="_blank" rel="noreferrer">@{tg.username}</a> : '—')}
+        {row('tg.chats', tg.chats || t('sys.no'), tg.chats ? 'ok' : 'bad')}
+        {row('tg.horizons', tg.horizons.map(h => t('h.' + h)).join(', '))}
+        {row('tg.lastSent', <span className="num">{fmtTime(tg.lastSent, lang, true)}</span>)}
+        {tg.lastError && row('sys.error', tg.lastError, 'bad')}
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button type="button" className={btnCls.ghost} disabled={busy || !tg.chats} onClick={test}>{busy ? t('common.loading') : t('tg.test')}</button>
+          {msg && <span className={cx('text-xs', msg.ok ? 'text-bull' : 'text-bear')}>{msg.text}</span>}
+        </div>
+      </>}
+      {!ready && (
+        <ol className="mt-3 list-decimal space-y-1 ps-5 text-xs text-ink-300">
+          <li>{t('tg.s1')}</li><li>{t('tg.s2')}</li><li>{t('tg.s3')}</li><li>{t('tg.s4')}</li><li>{t('tg.s5')}</li>
+        </ol>
+      )}
+    </Card>
+  );
+}
 
 export function SystemPage() {
   const { t, lang } = useI18n();
-  const { status, market } = useStatus();
+  const { status, market, reload } = useStatus();
   if (!status || !market) return <Empty>{t('common.loading')}</Empty>;
   const row = (k: string, v: React.ReactNode, tone?: 'ok' | 'bad') => (
     <div className="flex justify-between border-b border-ink-800 py-2 text-sm"><span className="text-ink-400">{t(k)}</span><span className={cx(tone === 'ok' && 'text-bull', tone === 'bad' && 'text-bear')}>{v}</span></div>
@@ -43,6 +81,7 @@ export function SystemPage() {
         </ul>
         <p className="mt-3 text-xs text-ink-400"><b className="text-ink-300">{t('sys.howto')}: </b>{t('sys.howtoText')}</p>
       </Card>
+      {status.telegram && <TelegramCard tg={status.telegram} onSent={reload} />}
     </div>
   );
 }
