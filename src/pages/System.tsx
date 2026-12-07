@@ -26,11 +26,13 @@ function TelegramCard({ tg, onSent }: { tg: TelegramStatus; onSent: () => void }
         {row('tg.horizons', tg.horizons.map(h => t('h.' + h)).join(', '))}
         {row('tg.lastSent', <span className="num">{fmtTime(tg.lastSent, lang, true)}</span>)}
         {tg.lastError && row('sys.error', tg.lastError, 'bad')}
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <button type="button" className={btnCls.ghost} disabled={busy || !tg.chats} onClick={test}>{busy ? t('common.loading') : t('tg.test')}</button>
-          {msg && <span className={cx('text-xs', msg.ok ? 'text-bull' : 'text-bear')}>{msg.text}</span>}
-        </div>
       </>}
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button type="button" className={btnCls.ghost} disabled={busy || !tg.configured || !tg.chats} onClick={test}>{busy ? t('common.loading') : t('tg.test')}</button>
+        {msg ? <span className={cx('text-xs', msg.ok ? 'text-bull' : 'text-bear')}>{msg.text}</span>
+          : !tg.configured ? <span className="text-xs text-ink-400">{t('tg.needToken')}</span>
+          : !tg.chats ? <span className="text-xs text-ink-400">{t('tg.needChat')}</span> : null}
+      </div>
       {!ready && (
         <ol className="mt-3 list-decimal space-y-1 ps-5 text-xs text-ink-300">
           <li>{t('tg.s1')}</li><li>{t('tg.s2')}</li><li>{t('tg.s3')}</li><li>{t('tg.s4')}</li><li>{t('tg.s5')}</li>
