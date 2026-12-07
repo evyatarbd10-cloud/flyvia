@@ -57,12 +57,7 @@ export class TelegramBot {
 
   async start() {
     if (!config.telegram.token) return;
-    try {
-      const me = await this.call('getMe');
-      this.username = me.username;
-      await this.call('deleteWebhook', {}); // getUpdates לא עובד כשמוגדר webhook
-      this.lastError = this.chats.length ? null : 'לא הוגדר TELEGRAM_CHAT_ID — שלחו /start לבוט כדי לקבל את המספר';
-    } catch (e: any) { this.lastError = `טלגרם: ${e.message}`; console.error(this.lastError); }
+    await this.identify();
     this.pollUpdates();
 
     this.forecaster.on('signal', (f: StoredForecast) => { if (this.wants(f.horizon)) this.broadcast(this.signalText(f)); });
@@ -74,7 +69,17 @@ export class TelegramBot {
     this.hub.on('feed', (feed: string) => this.broadcast(feed.includes('PAXG')
       ? '⚠️ <b>מקור המחיר עבר ל-PAXG</b> (קירוב, הפרש של כ-20$ מהזהב). בעסקאות חדשות השתמשו במרחקי ה-SL/TP ולא במחירים.'
       : '✅ <b>מחיר XAU/USD אמיתי חזר</b>.'));
-    setInterval(() => { this.watchConnection(); this.maybeWeekly(); }, 30_000);
+    setInterval(() => { this.watchConnection(); this.maybeWeekly(); if (!this.username) this.identify(); }, 30_000);
+  }
+
+  /** שם הבוט — ננסה שוב עד שמצליח (תקלה רגעית בהפעלה לא תשאיר אותו ריק) */
+  private async identify() {
+    try {
+      const me = await this.call('getMe');
+      this.username = me.username;
+      await this.call('deleteWebhook', {}); // getUpdates לא עובד כשמוגדר webhook
+      this.lastError = this.chats.length ? null : 'לא הוגדר TELEGRAM_CHAT_ID — שלחו /start לבוט כדי לקבל את המספר';
+    } catch (e: any) { this.lastError = `טלגרם: ${e.message}`; console.error(this.lastError); }
   }
 
   private wants(h: Horizon) { return config.telegram.horizons.includes(h); }
