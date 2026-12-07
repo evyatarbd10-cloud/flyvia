@@ -1,0 +1,20 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { background: #07080a; color-scheme: dark; }
+  body { @apply font-sans antialiased; background:
+    radial-gradient(1200px 500px at 85% -10%, rgba(212,175,55,0.07), transparent 60%),
+    radial-gradient(900px 400px at 0% 110%, rgba(212,175,55,0.04), transparent 60%), #07080a; }
+  .num { font-family: Inter, 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+  /* בטבלאות: גופן מספרים בלי להפוך את סדר העמודות ב-RTL */
+  tbody.num { direction: inherit; unicode-bidi: normal; }
+  tbody.num td { unicode-bidi: plaintext; }
+  ::selection { background: rgba(212,175,55,0.35); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #262c35; border-radius: 10px; border: 2px solid #07080a; }
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid #d4af37; outline-offset: 2px; }
+  input[type=number]::-webkit-inner-spin-button { opacity: .4; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

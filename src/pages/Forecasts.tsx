@@ -1,0 +1,120 @@
+import type { Forecast, ForecastOutcome, Horizon, StoredForecast } from '../../shared/types';
+import { HORIZONS } from '../../shared/types';
+import { fmt, fmtTime, useForecasts, useResource } from '../api';
+import { useI18n } from '../i18n';
+import { Card, DirBadge, Empty, QualityBar, btnCls, cx } from '../components/ui';
+
+interface Hist { stats: { horizon: Horizon; total: number; resolved: number; tp: number; sl: number; expired: number; winRate: number | null; avgR: number | null; reliable: boolean }[]; items: (StoredForecast & { outcome: ForecastOutcome | null })[] }
+
+function ForecastCard({ f, onTrade }: { f: Forecast; onTrade: (f: Forecast) => void }) {
+  const { t, tm, lang } = useI18n();
+  return (
+    <Card title={<span className="flex items-center gap-2">{t('h.' + f.horizon)} <span className="text-[11px] font-normal text-ink-400">{t('fc.basedOn', { tf: f.tf, htf: f.htf })}</span></span>} right={<DirBadge dir={f.direction} size="lg" />}>
+      {f.direction !== 'WAIT' && (
+        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="rounded-xl bg-ink-800/70 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.entry')}</div><div className="num font-semibold">{fmt(f.entry![0])}–{fmt(f.entry![1])}</div></div>
+          <div className="rounded-xl bg-bear/10 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.sl')}</div><div className="num font-semibold text-bear">{fmt(f.sl)}</div></div>
+          <div className="rounded-xl bg-bull/10 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.tp')}</div><div className="num font-semibold text-bull">{fmt(f.tp)}</div></div>
+          <div className="rounded-xl bg-ink-800/70 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.rr')}</div><div className="num font-semibold">1 : {fmt(f.rr, 2)}</div></div>
+        </div>
+      )}
+
+      {f.factors.length > 0 && (
+        <div className="mb-3">
+          <div className="mb-1 flex justify-between text-xs text-ink-300"><span>{t('fc.quality')}</span></div>
+          <QualityBar value={f.quality} />
+          <p className="mt-1 text-[11px] text-ink-400">{t('fc.qualityNote')}</p>
+        </div>
+      )}
+      <p className="mb-3 rounded-lg bg-ink-800/50 px-3 py-2 text-[11px] text-ink-400"><b className="text-ink-300">{t('fc.prob')}:</b> {t('fc.probNone')}</p>
+
+      {f.direction === 'WAIT' && (
+        <div className="mb-3">
+          <h3 className="mb-1 text-xs font-semibold text-gold-300">{t('fc.waitWhy')}</h3>
+          <ul className="space-y-1 text-sm text-ink-200">{f.waitReasons.map((w, i) => <li key={i}>• {tm(w)}</li>)}</ul>
+        </div>
+      )}
+
+      {f.factors.length > 0 && (
+        <details className="group mb-3" open={f.direction !== 'WAIT'}>
+          <summary className="cursor-pointer text-xs font-semibold text-gold-300">{t('fc.why')}</summary>
+          <ul className="mt-2 space-y-1 text-sm">
+            {f.factors.map(x => (
+              <li key={x.key} className="flex gap-2">
+                <span className={cx('w-4 text-center', x.score > 0.15 ? 'text-bull' : x.score < -0.15 ? 'text-bear' : 'text-ink-500')}>{x.score > 0.15 ? '▲' : x.score < -0.15 ? '▼' : '•'}</span>
+                <span className="flex-1 text-ink-200">{tm({ key: x.key, p: x.p }, x.score)}</span>
+                <span className="num text-[10px] text-ink-500">×{x.weight}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {f.alternative && <div className="mb-2 text-sm"><b className="text-xs text-gold-300">{t('fc.alt')}: </b><span className="text-ink-200">{tm(f.alternative)}</span></div>}
+      {f.invalidation.length > 0 && (
+        <div className="text-sm"><b className="text-xs text-gold-300">{t('fc.invalid')}:</b>
+          <ul className="mt-1 space-y-0.5 text-ink-300">{f.invalidation.map((m, i) => <li key={i}>✕ {tm(m)}</li>)}</ul>
+        </div>
+      )}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-400">
+        <span>{t('fc.dataTime')}<span className="num">{fmtTime(f.time, lang, true)}</span> · <span className="num">{fmt(f.price)}</span></span>
+        {f.direction !== 'WAIT' && <button type="button" className={btnCls.ghost} onClick={() => onTrade(f)}>{t('fc.useInDemo')}</button>}
+      </div>
+    </Card>
+  );
+}
+
+export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
+  const { t, lang } = useI18n();
+  const fc = useForecasts();
+  const { data: hist } = useResource<Hist>('/api/forecasts/history?limit=100', ['outcome', 'forecasts']);
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 xl:grid-cols-2">
+        {HORIZONS.map(h => fc[h] ? <ForecastCard key={h} f={fc[h]!} onTrade={onTrade} /> : <Card key={h} title={t('h.' + h)}><Empty>{t('common.loading')}</Empty></Card>)}
+      </div>
+
+      <Card title={t('fc.perf')}>
+        <p className="mb-3 text-xs text-ink-400">{t('fc.perfNote')}</p>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[520px] text-sm">
+            <thead className="text-xs text-ink-400"><tr className="border-b border-ink-700">
+              <th className="py-2 text-start">⏱</th><th className="text-end">{t('fc.total')}</th><th className="text-end">{t('fc.resolved')}</th><th className="text-end">TP / SL / ⌛</th><th className="text-end">{t('fc.win')}</th><th className="text-end">{t('fc.avgR')}</th>
+            </tr></thead>
+            <tbody className="num">
+              {hist?.stats.map(s => (
+                <tr key={s.horizon} className="border-b border-ink-800">
+                  <td className="py-2 font-sans">{t('h.' + s.horizon)}</td><td className="text-end">{s.total}</td><td className="text-end">{s.resolved}</td>
+                  <td className="text-end"><span className="text-bull">{s.tp}</span> / <span className="text-bear">{s.sl}</span> / {s.expired}</td>
+                  <td className="text-end">{s.winRate == null ? '—' : `${Math.round(s.winRate * 100)}%`} {s.winRate != null && !s.reliable && <span className="font-sans text-[10px] text-ink-500">{t('fc.few')}</span>}</td>
+                  <td className={cx('text-end', (s.avgR ?? 0) > 0 ? 'text-bull' : (s.avgR ?? 0) < 0 ? 'text-bear' : '')}>{s.avgR == null ? '—' : fmt(s.avgR)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <Card title={t('fc.history')}>
+        {hist?.items.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead className="text-xs text-ink-400"><tr className="border-b border-ink-700">
+                <th className="py-2 text-start">{t('demo.time')}</th><th className="text-start">⏱</th><th className="text-start">{t('demo.side')}</th><th className="text-end">{t('demo.entry')}</th><th className="text-end">SL</th><th className="text-end">TP</th><th className="text-end">{t('fc.quality')}</th><th className="text-end">{t('j.result')}</th>
+              </tr></thead>
+              <tbody className="num">
+                {hist.items.map(f => (
+                  <tr key={f.id} className="border-b border-ink-800">
+                    <td className="py-2">{fmtTime(f.createdAt, lang, true)}</td><td className="font-sans">{t('h.' + f.horizon)}</td><td><DirBadge dir={f.direction} /></td>
+                    <td className="text-end">{fmt(f.price)}</td><td className="text-end text-bear">{fmt(f.sl)}</td><td className="text-end text-bull">{fmt(f.tp)}</td><td className="text-end">{f.quality}</td>
+                    <td className="text-end font-sans">{f.outcome ? <span className={f.outcome.pnlR > 0 ? 'text-bull' : 'text-bear'}>{t('fc.res.' + f.outcome.result)} <span className="num">({f.outcome.pnlR > 0 ? '+' : ''}{fmt(f.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <Empty>{t('fc.noHistory')}</Empty>}
+      </Card>
+    </div>
+  );
+}

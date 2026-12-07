@@ -1,0 +1,105 @@
+/* GOLD AI — טיפוסים משותפים לשרת ולדפדפן */
+
+export const TFS = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'] as const;
+export type TF = (typeof TFS)[number];
+export const TF_SEC: Record<TF, number> = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
+
+export interface Candle {
+  time: number; // שניות UTC, פתיחת הנר
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  complete: boolean;
+}
+
+export interface Tick { time: number; bid: number; ask: number; mid: number }
+
+export type Dir = 1 | -1;
+
+/** טקסט מתורגם: מפתח במילון + פרמטרים. המנוע לא כותב טקסט חופשי — רק מבנים */
+export interface Msg { key: string; p?: Record<string, string | number> }
+
+export interface Level { price: number; kind: 'support' | 'resistance'; touches: number; lastIdx: number }
+export interface Zone {
+  id: string;
+  type: 'fvg' | 'ob' | 'liquidity';
+  dir: Dir; // 1 = שורי (ביקוש / תמיכה), -1 = דובי
+  top: number;
+  bottom: number;
+  startIdx: number;
+  startTime: number;
+  state: 'fresh' | 'mitigated' | 'swept';
+  label: string; // קיצור לגרף
+}
+export interface StructureEvent { type: 'BOS' | 'CHoCH'; dir: Dir; idx: number; time: number; level: number; swingIdx: number }
+export interface Swing { idx: number; time: number; price: number; type: 'high' | 'low' }
+export interface Pattern { idx: number; time: number; dir: Dir | 0; name: string }
+export interface Breakout { idx: number; time: number; dir: Dir; level: number; kind: 'breakout' | 'false' }
+export interface Fib { from: number; to: number; dir: Dir; fromTime: number; toTime: number; levels: { r: number; price: number }[] }
+
+export type MarketState = 'bullish' | 'bearish' | 'range';
+
+export interface Analysis {
+  tf: TF;
+  time: number; // זמן הנר הסגור האחרון שנותח
+  price: number;
+  atr: number;
+  rsi: number;
+  macd: { line: number; signal: number; hist: number; histPrev: number };
+  ema: { e20: number; e50: number; e200: number | null };
+  series: { ema20: (number | null)[]; ema50: (number | null)[]; ema200: (number | null)[]; times: number[] };
+  state: MarketState;
+  stateReasons: Msg[];
+  trend: Dir | 0; // לפי מבנה השוק
+  swings: Swing[];
+  structure: StructureEvent[];
+  levels: Level[];
+  zones: Zone[];
+  patterns: Pattern[];
+  breakouts: Breakout[];
+  fib: Fib | null;
+  dayHigh: number;
+  dayLow: number;
+}
+
+export type Horizon = '5m' | '15m' | '1h' | '4h' | '24h';
+export const HORIZONS: Horizon[] = ['5m', '15m', '1h', '4h', '24h'];
+
+export interface Factor { key: string; score: number; weight: number; p?: Record<string, string | number> }
+
+export interface Forecast {
+  horizon: Horizon;
+  tf: TF;
+  htf: TF;
+  time: number; // זמן הנתונים שעליהם התבססה התחזית
+  createdAt: number;
+  price: number;
+  direction: 'LONG' | 'SHORT' | 'WAIT';
+  score: number; // -1..1
+  quality: number; // 0..100 — התאמה בין האינדיקטורים, לא הסתברות
+  entry: [number, number] | null;
+  sl: number | null;
+  tp: number | null;
+  rr: number | null;
+  factors: Factor[];
+  waitReasons: Msg[];
+  alternative: Msg | null;
+  invalidation: Msg[];
+}
+
+export interface StoredForecast extends Forecast { id: string }
+export interface ForecastOutcome { id: string; forecastId: string; result: 'tp' | 'sl' | 'expired'; exitPrice: number; exitTime: number; pnlR: number }
+
+export interface ProviderStatus {
+  provider: 'oanda' | 'binance' | 'simulated';
+  instrument: string;
+  isProxy: boolean; // true = לא XAU/USD ישירות
+  simulated: boolean;
+  connected: boolean;
+  marketOpen: boolean;
+  lastTick: number | null;
+  lastCandleUpdate: number | null;
+  error: string | null;
+}
