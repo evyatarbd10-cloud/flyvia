@@ -48,9 +48,9 @@ export class Forecaster extends EventEmitter {
       // שומרים רק תחזיות שנוצרו מנתונים חיים, ורק כשהתוכן השתנה
       if (st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h]) {
         this.lastSig[h] = sig(f);
-        const stored: StoredForecast = { ...f, id: newId() };
+        const stored: StoredForecast = { ...f, id: newId(), feed: st.feed };
         this.history.push(stored);
-        store.append('forecasts', { id: stored.id, created_at: new Date(f.createdAt * 1000).toISOString(), payload: f })
+        store.append('forecasts', { id: stored.id, created_at: new Date(f.createdAt * 1000).toISOString(), payload: { ...f, feed: st.feed } })
           .catch(e => console.error('store forecast', e.message));
       }
     }
@@ -62,8 +62,10 @@ export class Forecaster extends EventEmitter {
     const m1 = this.hub.candles['1m'];
     if (!m1?.length) return;
     const now = Date.now() / 1000;
+    const feed = this.hub.status().feed;
     for (const f of this.history) {
       if (f.direction === 'WAIT' || this.outcomes.has(f.id) || f.sl == null || f.tp == null) continue;
+      if (f.feed && f.feed !== feed) { this.record({ id: newId(), forecastId: f.id, result: 'void', exitPrice: 0, exitTime: now, pnlR: 0 }); continue; }
       const dir = f.direction === 'LONG' ? 1 : -1;
       const entry = f.price;
       const risk = Math.abs(entry - f.sl);
@@ -81,17 +83,20 @@ export class Forecaster extends EventEmitter {
         result = 'expired'; exitPrice = k.close; exitTime = exp;
       }
       if (!result) continue;
-      const o: ForecastOutcome = { id: newId(), forecastId: f.id, result, exitPrice, exitTime, pnlR: Math.round(((exitPrice - entry) * dir / risk) * 100) / 100 };
-      this.outcomes.set(f.id, o);
-      store.append('forecast_outcomes', { id: o.id, created_at: new Date().toISOString(), payload: o }).catch(e => console.error('store outcome', e.message));
-      this.emit('outcome', o);
+      this.record({ id: newId(), forecastId: f.id, result, exitPrice, exitTime, pnlR: Math.round(((exitPrice - entry) * dir / risk) * 100) / 100 });
     }
+  }
+
+  private record(o: ForecastOutcome) {
+    this.outcomes.set(o.forecastId, o);
+    store.append('forecast_outcomes', { id: o.id, created_at: new Date().toISOString(), payload: o }).catch(e => console.error('store outcome', e.message));
+    this.emit('outcome', o);
   }
 
   stats() {
     return HORIZONS.map(h => {
       const fs = this.history.filter(f => f.horizon === h && f.direction !== 'WAIT');
-      const res = fs.map(f => this.outcomes.get(f.id)).filter(Boolean) as ForecastOutcome[];
+      const res = fs.map(f => this.outcomes.get(f.id)).filter(o => o && o.result !== 'void') as ForecastOutcome[];
       const wins = res.filter(o => o.pnlR > 0).length;
       return {
         horizon: h,

@@ -16,8 +16,9 @@ export const DEFAULT_SETTINGS: Settings = { maxRiskPct: 1, dailyLossPct: 3, maxT
 export interface Position {
   id: string; side: 'buy' | 'sell'; lots: number; entry: number; sl: number; tp: number | null;
   openedAt: number; reason: string; horizon: Horizon | null; supporting: string[]; forecastDirection: string | null; commission: number;
+  /** מקור המחירים בזמן הפתיחה */ feed?: string;
 }
-export interface ClosedTrade extends Position { exit: number; closedAt: number; closeReason: 'sl' | 'tp' | 'manual'; pnl: number }
+export interface ClosedTrade extends Position { exit: number; closedAt: number; closeReason: 'sl' | 'tp' | 'manual' | 'feed'; pnl: number }
 
 interface Account {
   id: string; clientId: string; createdAt: number; initial: number; settings: Settings;
@@ -43,6 +44,17 @@ export class DemoService extends EventEmitter {
     this.hub.on('tick', () => this.checkStops());
     // גם בין עדכוני מחיר: נר דקה שנגע ב-SL/TP (חשוב לספק שמתעדכן כל כמה דקות)
     this.hub.on('closed', (tf: string, k: Candle) => { if (tf === '1m') this.checkCandle(k); });
+    this.hub.on('feed', () => this.voidOtherFeed());
+    await this.voidOtherFeed();
+  }
+
+  /** פוזיציה שנפתחה במקור מחירים אחר (למשל PAXG ואז מעבר ל-XAU, הפרש ~20$) — נסגרת במחיר הכניסה, בלי רווח/הפסד ובלי עמלה */
+  private async voidOtherFeed() {
+    const feed = this.hub.status().feed;
+    for (const a of this.accounts.values())
+      for (const p of [...a.positions])
+        if (p.feed && p.feed !== feed)
+          await this.record(a.clientId, { type: 'order_close', accountId: a.id, positionId: p.id, exit: p.entry, closedAt: Date.now() / 1000, closeReason: 'feed', pnl: 0 });
   }
 
   private apply(clientId: string, e: Ev, createdAt: string) {
@@ -179,7 +191,7 @@ export class DemoService extends EventEmitter {
       id: newId(), side: req.side, lots, entry, sl: r2(sl), tp: tp === null ? null : r2(tp), openedAt: Date.now() / 1000,
       reason: String(req.reason || '').slice(0, 500), horizon: req.horizon || null,
       supporting: fc ? fc.factors.filter(f => Math.sign(f.score) === dir && Math.abs(f.score) >= 0.2).map(f => f.key) : [],
-      forecastDirection: fc ? fc.direction : null, commission,
+      forecastDirection: fc ? fc.direction : null, commission, feed: this.hub.status().feed,
     };
     await this.record(clientId, { type: 'order_open', accountId: a.id, position });
     return { ok: true as const, position };
@@ -206,7 +218,7 @@ export class DemoService extends EventEmitter {
     try {
       for (const a of this.accounts.values()) {
         for (const p of [...a.positions]) {
-          if (k.time < p.openedAt) continue;
+          if (k.time < p.openedAt || (p.feed && p.feed !== this.hub.status().feed)) continue;
           const buy = p.side === 'buy';
           const hitSL = buy ? k.low <= p.sl : k.high >= p.sl;
           const hitTP = p.tp !== null && (buy ? k.high >= p.tp : k.low <= p.tp);
@@ -227,6 +239,7 @@ export class DemoService extends EventEmitter {
     try {
       for (const a of this.accounts.values()) {
         for (const p of [...a.positions]) {
+          if (p.feed && p.feed !== this.hub.status().feed) continue;
           const px = p.side === 'buy' ? t.bid : t.ask;
           const hitSL = p.side === 'buy' ? px <= p.sl : px >= p.sl;
           const hitTP = p.tp !== null && (p.side === 'buy' ? px >= p.tp : px <= p.tp);

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { TF } from '../../shared/types';
 import { HORIZONS } from '../../shared/types';
 import { fmt, fmtTime, useAnalysis, useCandles, useForecasts, useStatus, useTick } from '../api';
+import { distFromEntry } from './Forecasts';
 import { useI18n } from '../i18n';
 import { CandleChart, type Layer } from '../components/CandleChart';
 import { Card, DirBadge, Empty, LayerToggles, Price, QualityBar, Stat, StateBadge, TfSelect, cx } from '../components/ui';
@@ -81,8 +82,8 @@ export function Dashboard({ go }: { go: (p: 'forecasts' | 'analysis') => void })
                   </div>
                   {f && f.direction !== 'WAIT' && (
                     <div className="num mt-2 grid grid-cols-3 gap-1 text-[11px] text-ink-300">
-                      <span>{t('fc.sl')}: <b className="text-bear">{fmt(f.sl)}</b></span>
-                      <span>{t('fc.tp')}: <b className="text-bull">{fmt(f.tp)}</b></span>
+                      <span>{t('fc.sl')}: <b className="text-bear">{market?.isProxy ? `${fmt(distFromEntry(f, f.sl))}$` : fmt(f.sl)}</b></span>
+                      <span>{t('fc.tp')}: <b className="text-bull">{market?.isProxy ? `${fmt(distFromEntry(f, f.tp))}$` : fmt(f.tp)}</b></span>
                       <span>R:R <b className="text-ink-100">1:{fmt(f.rr, 1)}</b></span>
                     </div>
                   )}

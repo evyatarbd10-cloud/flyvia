@@ -3,8 +3,9 @@ import WebSocket from 'ws';
 import type { Candle } from '../../shared/types';
 import { fetchJSON, type Provider } from './types';
 
-const REST = 'https://data-api.binance.vision/api/v3/klines';
-const WS = 'wss://data-stream.binance.vision/stream?streams=paxgusdt@bookTicker/paxgusdt@kline_1m';
+// כתובות ניתנות לעקיפה רק לבדיקות
+const REST = process.env.BINANCE_REST_URL || 'https://data-api.binance.vision/api/v3/klines';
+const WS = process.env.BINANCE_WS_URL || 'wss://data-stream.binance.vision/stream?streams=paxgusdt@bookTicker/paxgusdt@kline_1m';
 
 export function binanceProvider(): Provider {
   return {

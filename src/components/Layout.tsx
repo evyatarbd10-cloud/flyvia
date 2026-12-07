@@ -102,7 +102,8 @@ export function Layout({ page, setPage, children }: { page: Page; setPage: (p: P
           {market?.simulated && <Banner tone="red">⚠ {t('banner.simulated')}</Banner>}
           {socket && market && !market.connected && <Banner tone="red">⛔ {t('banner.down')}{market.error ? ` (${market.error})` : ''}</Banner>}
           {market?.connected && !market.marketOpen && <Banner tone="gold">{t('banner.closed')}</Banner>}
-          {market?.isProxy && <Banner tone="gold">{t('banner.proxy')}</Banner>}
+          {market?.isProxy && <Banner tone="gold">{t('banner.proxy')}{market.note ? <span className="block text-[11px] opacity-70">{market.note}</span> : null}</Banner>}
+          {market?.provider === 'hybrid' && !market.isProxy && market.basis != null && <Banner tone="muted">ⓘ {t('banner.hybrid', { b: (market.basis >= 0 ? '+' : '') + market.basis.toFixed(2) })}</Banner>}
           {market?.pollSec && market.pollSec > 15 && <Banner tone="muted">⏱ {t('banner.polling', { n: market.pollSec })}</Banner>}
           {status && !status.storage.persistent && <Banner tone="muted">{t('banner.storage')}</Banner>}
         </div>

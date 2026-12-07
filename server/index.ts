@@ -15,11 +15,13 @@ import { oandaProvider } from './providers/oanda';
 import { binanceProvider } from './providers/binance';
 import { simulatedProvider } from './providers/simulated';
 import { twelveDataProvider } from './providers/twelvedata';
+import { hybridProvider } from './providers/hybrid';
 
 const provider = config.dataProvider === 'oanda' ? oandaProvider()
   : config.dataProvider === 'simulated' ? simulatedProvider()
   : config.dataProvider === 'twelvedata' && config.twelvedata.key ? twelveDataProvider(config.twelvedata.key, config.twelvedata.pollSec, config.twelvedata.base)
-  : binanceProvider();
+  : config.dataProvider === 'binance' ? binanceProvider()
+  : hybridProvider();
 const hub = new MarketHub(provider);
 const forecaster = new Forecaster(hub);
 const demo = new DemoService(hub, forecaster);

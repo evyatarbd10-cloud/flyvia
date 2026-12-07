@@ -89,11 +89,12 @@ export interface Forecast {
   invalidation: Msg[];
 }
 
-export interface StoredForecast extends Forecast { id: string }
-export interface ForecastOutcome { id: string; forecastId: string; result: 'tp' | 'sl' | 'expired'; exitPrice: number; exitTime: number; pnlR: number }
+export interface StoredForecast extends Forecast { id: string; /** מקור המחירים בזמן היצירה */ feed?: string }
+/** void = מקור המחירים התחלף לפני שהתחזית הסתיימה — לא נספר בסטטיסטיקה */
+export interface ForecastOutcome { id: string; forecastId: string; result: 'tp' | 'sl' | 'expired' | 'void'; exitPrice: number; exitTime: number; pnlR: number }
 
 export interface ProviderStatus {
-  provider: 'oanda' | 'binance' | 'simulated' | 'twelvedata';
+  provider: 'oanda' | 'binance' | 'simulated' | 'twelvedata' | 'hybrid';
   instrument: string;
   isProxy: boolean; // true = לא XAU/USD ישירות
   simulated: boolean;
@@ -101,6 +102,12 @@ export interface ProviderStatus {
   pollSec: number | null;
   /** האם יש Bid/Ask אמיתיים (אחרת אין נתון מרווח) */
   quotes: boolean;
+  /** ספק משולב: הפער שנמדד XAU − PAXG שבו הוזזו הנרות (null = לא רלוונטי) */
+  basis: number | null;
+  /** מזהה מקור המחירים — תחזיות ופוזיציות ממקור אחר לא נבדקות מולו */
+  feed: string;
+  /** הערה מהספק (למשל למה חזר ל-PAXG) */
+  note: string | null;
   connected: boolean;
   marketOpen: boolean;
   lastTick: number | null;

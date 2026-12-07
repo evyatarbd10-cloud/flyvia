@@ -35,10 +35,15 @@ export class MarketHub extends EventEmitter {
   status(): ProviderStatus {
     const now = Date.now() / 1000;
     const pollFresh = now - this.lastPollOk < (this.feed.marketOpen ? this.staleSec : CLOSED_POLL_SEC * 2.5);
+    const info = this.provider.info?.() ?? {};
+    const instrument = info.instrument ?? this.provider.instrument;
     return {
       provider: this.provider.name,
-      instrument: this.provider.instrument,
-      isProxy: this.provider.isProxy,
+      instrument,
+      isProxy: info.isProxy ?? this.provider.isProxy,
+      basis: info.basis ?? null,
+      note: info.note ?? null,
+      feed: `${this.provider.name}|${instrument}`,
       simulated: this.provider.simulated,
       pollSec: this.provider.pollSec ?? null,
       quotes: this.provider.quotes !== false,
@@ -61,6 +66,7 @@ export class MarketHub extends EventEmitter {
       this.feed.connected = s.connected;
       if (s.marketOpen !== undefined) this.feed.marketOpen = s.marketOpen;
       if (s.error !== undefined) this.feed.error = s.error;
+      if (s.reload) this.reloadAll();
       if (JSON.stringify(this.status()) !== before) this.emit('status', this.status());
     });
     if (this.provider.aggregate) this.publishPolledTick();
@@ -71,6 +77,19 @@ export class MarketHub extends EventEmitter {
     };
     this.timer = setTimeout(loop, this.pollSec * 1000);
     setInterval(() => this.emit('status', this.status()), 10000); // גם זיהוי של נתונים ישנים
+  }
+
+  /** מקור המחיר התחלף (למשל XAU ⇄ PAXG): טוענים הכול מחדש ומודיעים, כדי שתחזיות ופוזיציות מהמקור הקודם לא ייבדקו מול המחירים החדשים */
+  private reloading = false;
+  private async reloadAll() {
+    if (this.reloading) return;
+    this.reloading = true;
+    try {
+      this.tick = null;
+      for (const tf of TFS) await this.loadFull(tf);
+      this.emit('feed', this.status().feed);
+      this.emit('status', this.status());
+    } finally { this.reloading = false; }
   }
 
   stop() { if (this.timer) clearTimeout(this.timer); this.stopTicks?.(); }

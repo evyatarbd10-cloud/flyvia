@@ -1,23 +1,35 @@
 import type { Forecast, ForecastOutcome, Horizon, StoredForecast } from '../../shared/types';
 import { HORIZONS } from '../../shared/types';
-import { fmt, fmtTime, useForecasts, useResource } from '../api';
+import { fmt, fmtTime, useForecasts, useResource, useStatus } from '../api';
 import { useI18n } from '../i18n';
 import { Card, DirBadge, Empty, QualityBar, btnCls, cx } from '../components/ui';
 
 interface Hist { stats: { horizon: Horizon; total: number; resolved: number; tp: number; sl: number; expired: number; winRate: number | null; avgR: number | null; reliable: boolean }[]; items: (StoredForecast & { outcome: ForecastOutcome | null })[] }
 
-function ForecastCard({ f, onTrade }: { f: Forecast; onTrade: (f: Forecast) => void }) {
+/** מרחק מנקודת הכניסה — עובר נכון לברוקר גם כשהמחיר המוחלט שונה */
+export const distFromEntry = (f: Forecast, level: number | null) => f.entry && level != null ? Math.abs(level - (f.entry[0] + f.entry[1]) / 2) : null;
+
+function ForecastCard({ f, onTrade, proxy }: { f: Forecast; onTrade: (f: Forecast) => void; proxy: boolean }) {
   const { t, tm, lang } = useI18n();
+  const dSl = distFromEntry(f, f.sl), dTp = distFromEntry(f, f.tp);
+  const below = f.direction === 'LONG';
   return (
     <Card title={<span className="flex items-center gap-2">{t('h.' + f.horizon)} <span className="text-[11px] font-normal text-ink-400">{t('fc.basedOn', { tf: f.tf, htf: f.htf })}</span></span>} right={<DirBadge dir={f.direction} size="lg" />}>
       {f.direction !== 'WAIT' && (
         <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <div className="rounded-xl bg-ink-800/70 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.entry')}</div><div className="num font-semibold">{fmt(f.entry![0])}–{fmt(f.entry![1])}</div></div>
-          <div className="rounded-xl bg-bear/10 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.sl')}</div><div className="num font-semibold text-bear">{fmt(f.sl)}</div></div>
-          <div className="rounded-xl bg-bull/10 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.tp')}</div><div className="num font-semibold text-bull">{fmt(f.tp)}</div></div>
+          <div className="rounded-xl bg-ink-800/70 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.entry')}</div>
+            {proxy ? <div className="text-sm font-semibold">{t('fc.atMarket')}</div> : <div className="num font-semibold">{fmt(f.entry![0])}–{fmt(f.entry![1])}</div>}
+            {proxy && <div className="num text-[10px] text-ink-500 line-through decoration-ink-600">{fmt(f.entry![0])}–{fmt(f.entry![1])}</div>}</div>
+          <div className="rounded-xl bg-bear/10 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.sl')}</div>
+            <div className={cx('font-semibold text-bear', proxy ? 'text-sm' : 'num')}>{proxy ? t(below ? 'fc.distBelow' : 'fc.distAbove', { d: fmt(dSl) }) : fmt(f.sl)}</div>
+            <div className="text-[10px] text-ink-400">{proxy ? <span className="num line-through decoration-ink-600">{fmt(f.sl)}</span> : t(below ? 'fc.distBelow' : 'fc.distAbove', { d: fmt(dSl) })}</div></div>
+          <div className="rounded-xl bg-bull/10 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.tp')}</div>
+            <div className={cx('font-semibold text-bull', proxy ? 'text-sm' : 'num')}>{proxy ? t(below ? 'fc.distAbove' : 'fc.distBelow', { d: fmt(dTp) }) : fmt(f.tp)}</div>
+            <div className="text-[10px] text-ink-400">{proxy ? <span className="num line-through decoration-ink-600">{fmt(f.tp)}</span> : t(below ? 'fc.distAbove' : 'fc.distBelow', { d: fmt(dTp) })}</div></div>
           <div className="rounded-xl bg-ink-800/70 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.rr')}</div><div className="num font-semibold">1 : {fmt(f.rr, 2)}</div></div>
         </div>
       )}
+      {f.direction !== 'WAIT' && proxy && <p className="mb-3 rounded-lg border border-gold-500/30 bg-gold-500/10 px-3 py-2 text-xs text-gold-200">{t('fc.proxyNote')}</p>}
 
       {f.factors.length > 0 && (
         <div className="mb-3">
@@ -67,11 +79,13 @@ function ForecastCard({ f, onTrade }: { f: Forecast; onTrade: (f: Forecast) => v
 export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
   const { t, lang } = useI18n();
   const fc = useForecasts();
+  const { market } = useStatus();
+  const proxy = !!market?.isProxy;
   const { data: hist } = useResource<Hist>('/api/forecasts/history?limit=100', ['outcome', 'forecasts']);
   return (
     <div className="space-y-4">
       <div className="grid gap-4 xl:grid-cols-2">
-        {HORIZONS.map(h => fc[h] ? <ForecastCard key={h} f={fc[h]!} onTrade={onTrade} /> : <Card key={h} title={t('h.' + h)}><Empty>{t('common.loading')}</Empty></Card>)}
+        {HORIZONS.map(h => fc[h] ? <ForecastCard key={h} f={fc[h]!} onTrade={onTrade} proxy={proxy} /> : <Card key={h} title={t('h.' + h)}><Empty>{t('common.loading')}</Empty></Card>)}
       </div>
 
       <Card title={t('fc.perf')}>

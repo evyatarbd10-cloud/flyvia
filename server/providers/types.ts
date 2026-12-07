@@ -1,9 +1,13 @@
 import type { Candle, TF, Tick } from '../../shared/types';
 
-export interface FeedState { connected: boolean; marketOpen?: boolean; error?: string | null }
+export interface FeedState { connected: boolean; marketOpen?: boolean; error?: string | null; /** מקור המחיר התחלף — לטעון את כל הנרות מחדש */ reload?: boolean }
+
+export interface ProviderInfo { instrument?: string; isProxy?: boolean; basis?: number | null; note?: string | null }
 
 export interface Provider {
-  name: 'oanda' | 'binance' | 'simulated' | 'twelvedata';
+  name: 'oanda' | 'binance' | 'simulated' | 'twelvedata' | 'hybrid';
+  /** מצב דינמי (ספק שיכול לעבור בין מקורות) */
+  info?(): ProviderInfo;
   instrument: string;
   isProxy: boolean;
   simulated: boolean;
