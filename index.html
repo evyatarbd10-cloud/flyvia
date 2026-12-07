@@ -2,177 +2,176 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FlyVia — כמה שיותר עולם בתקציב שלך</title>
-  <meta name="description" content="FlyVia בונה לכם טיול מרובה יעדים לפי התקציב: כמה שיותר יעדים, או לפי מה שאתם אוהבים לעשות — מסיבות, חופים, טבע ועוד.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>GoldPulse — איתותי מסחר יומי בזהב</title>
+  <meta name="description" content="GoldPulse מנתח את מחיר הזהב בזמן אמת עם 12 שיטות מסחר יומי, משקלל תחזית ומתריע לטלפון על כל איתות.">
+  <meta name="theme-color" content="#0d1117">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="GoldPulse">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <link rel="stylesheet" href="css/style.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈️</text></svg>">
 </head>
 <body>
-  <header class="topbar">
-    <a class="logo" href="#top">✈️ <span>Fly</span>Via</a>
-    <nav>
-      <a href="#planner">בניית טיול</a>
-      <a href="#explore">חוקר טיסות</a>
-      <a href="#how">איך זה עובד</a>
-    </nav>
+  <header class="top">
+    <div class="brand">
+      <img src="icons/icon.svg" alt="" width="30" height="30">
+      <div>
+        <b>GoldPulse</b>
+        <small id="status"><i class="dot"></i><span>מתחבר…</span></small>
+      </div>
+    </div>
+    <div class="quote">
+      <div class="price" id="price">—</div>
+      <div class="change" id="change"></div>
+    </div>
   </header>
 
-  <section class="hero" id="top">
-    <div class="hero-inner">
-      <h1>כמה שיותר עולם,<br><em>בתקציב שיש לכם.</em></h1>
-      <p>אומרים לנו כמה כסף יש לכם לטיסות וכמה זמן — ואנחנו בונים מסלול בכמה מדינות שממקסם את מספר היעדים, או מתאים את הטיול למה שאתם אוהבים: מסיבות, חופים, טבע, אוכל ועוד.</p>
-    </div>
-  </section>
+  <div class="tfbar" role="tablist" aria-label="טווח זמן לנר" id="tfbar"></div>
 
   <main>
-    <!-- ───────── מתכנן ───────── -->
-    <section class="card planner" id="planner">
-      <div class="mode-tabs" role="tablist">
-        <button type="button" class="mode active" data-mode="max" role="tab">
-          <b>🌍 מקסימום יעדים</b><small>הכי הרבה מקומות לכל שקל</small>
-        </button>
-        <button type="button" class="mode" data-mode="interests" role="tab">
-          <b>🎯 לפי חוויות</b><small>מסיבות, חופים, טבע…</small>
-        </button>
-        <button type="button" class="mode" data-mode="destinations" role="tab">
-          <b>📍 לפי יעדים שבחרתי</b><small>המסלול הזול ביותר ביניהם</small>
-        </button>
+    <!-- ───── תחזית ───── -->
+    <section class="view active" id="v-forecast">
+      <div class="panel forecast">
+        <div class="gauge-wrap">
+          <svg viewBox="0 0 200 118" class="gauge" aria-hidden="true">
+            <defs>
+              <linearGradient id="gg" x1="0" x2="1">
+                <stop offset="0" stop-color="#ef5350"/><stop offset=".5" stop-color="#8b949e"/><stop offset="1" stop-color="#26a69a"/>
+              </linearGradient>
+            </defs>
+            <path d="M15 105 A85 85 0 0 1 185 105" fill="none" stroke="url(#gg)" stroke-width="14" stroke-linecap="round"/>
+            <g id="needle" style="transform-origin:100px 105px">
+              <line x1="100" y1="105" x2="100" y2="34" stroke="#e6c35c" stroke-width="4" stroke-linecap="round"/>
+            </g>
+            <circle cx="100" cy="105" r="8" fill="#e6c35c"/>
+            <text x="22" y="117" class="g-lbl" text-anchor="middle">מכירה</text>
+            <text x="178" y="117" class="g-lbl" text-anchor="middle">קנייה</text>
+          </svg>
+        </div>
+        <div class="verdict">
+          <small>התחזית המשולבת</small>
+          <h1 id="verdict">מחשב…</h1>
+          <p id="verdictSub" class="muted"></p>
+          <div class="votes" id="votes"></div>
+        </div>
       </div>
 
-      <form id="planForm" autocomplete="off">
-        <div class="grid">
-          <label>יוצאים מ־
-            <select id="origin"></select>
+      <div class="panel chart-panel">
+        <div class="chart-head">
+          <label>איתותים בגרף:
+            <select id="chartStrategy"></select>
           </label>
-          <label>תקציב לטיסות (לכל הנוסעים)
-            <div class="money-input">
-              <input type="number" id="budget" min="100" step="100" value="5000" required>
-              <select id="currency">
-                <option value="ILS">₪</option>
-                <option value="USD">$</option>
-                <option value="EUR">€</option>
-              </select>
-            </div>
-          </label>
-          <label>מספר נוסעים
-            <input type="number" id="travelers" min="1" max="9" value="1" required>
-          </label>
-          <label>תאריך יציאה
-            <input type="date" id="startDate" required>
-          </label>
-          <label>אורך הטיול (ימים)
-            <input type="number" id="tripDays" min="2" max="90" value="14" required>
-          </label>
-          <label>מינימום ימים בכל יעד
-            <input type="number" id="stayDays" min="1" max="30" value="3" required>
-          </label>
+          <span class="legend"><i style="background:#e6c35c"></i>EMA 9 <i style="background:#58a6ff"></i>EMA 21 <i style="background:#bc8cff"></i>VWAP</span>
         </div>
+        <div id="chart" dir="ltr"></div>
+      </div>
 
-        <div class="block" id="interestsBlock" hidden>
-          <h3 id="interestsTitle">מה בא לכם לעשות בטיול?</h3>
-          <div class="chips" id="interestChips"></div>
+      <div class="grid2">
+        <div class="panel">
+          <h2>רמות חשובות להיום</h2>
+          <table class="levels" id="levels"></table>
         </div>
-
-        <div class="block" id="mustBlock" hidden>
-          <h3>לאן אתם חייבים להגיע?</h3>
-          <div class="must-picker">
-            <input type="text" id="mustInput" list="destList" placeholder="הקלידו עיר או מדינה…">
-            <datalist id="destList"></datalist>
-            <button type="button" class="btn ghost" id="mustAdd">הוספה</button>
-          </div>
-          <div class="chips" id="mustChips"></div>
-          <label class="check"><input type="checkbox" id="fillExtras" checked> אם נשאר תקציב — הוסיפו יעדים נוספים בדרך</label>
+        <div class="panel">
+          <h2>תוכנית עסקה לדוגמה</h2>
+          <div id="plan"></div>
         </div>
+      </div>
 
-        <div class="block">
-          <h3>אזורים <small>(בלי בחירה = כל העולם)</small></h3>
-          <div class="chips" id="regionChips"></div>
-        </div>
-
-        <div class="options">
-          <label class="check"><input type="checkbox" id="onePerCountry" checked> כל יעד במדינה אחרת (טיול בכמה שיותר מדינות)</label>
-          <label class="check"><input type="checkbox" id="roundTrip" checked> לחזור הביתה בסוף הטיול</label>
-          <label class="check"><input type="checkbox" id="includeStay"> לכלול בתקציב עלות שהייה משוערת (לינה, אוכל)</label>
-        </div>
-
-        <button class="btn primary big" type="submit" id="planBtn">✈️ בנו לי טיול</button>
-      </form>
+      <div class="panel">
+        <h2>איתותים אחרונים</h2>
+        <ul class="feed" id="recent"></ul>
+      </div>
     </section>
 
-    <!-- ───────── תוצאות ───────── -->
-    <section id="results" hidden>
-      <div class="results-head">
-        <h2 id="resultsTitle"></h2>
-        <div class="results-actions">
-          <button type="button" class="btn ghost" id="shareBtn">🔗 העתקת קישור</button>
-          <button type="button" class="btn ghost" onclick="window.print()">🖨️ הדפסה</button>
+    <!-- ───── שיטות ───── -->
+    <section class="view" id="v-methods">
+      <div class="panel intro">
+        <h2>12 שיטות מסחר יומי</h2>
+        <p class="muted">כל שיטה סורקת את הגרף בכל סגירת נר. ליד כל אחת: האיתות הנוכחי, ותוצאות בדיקה לאחור על הנרות שבגרף (כניסה בנר הבא, סטופ 1.5×ATR, יעד 2×ATR). כבו שיטות שלא מעניינות אתכם — הן ייצאו מהתחזית ומההתראות.</p>
+        <div class="sortbar">
+          <label>מיון:
+            <select id="methodSort">
+              <option value="pf">הכי רווחית בבדיקה</option>
+              <option value="recent">איתות אחרון</option>
+              <option value="win">אחוז הצלחה</option>
+              <option value="name">שם</option>
+            </select>
+          </label>
         </div>
       </div>
-      <div class="option-tabs" id="optionTabs"></div>
-      <div class="alert" id="resultsAlert" hidden></div>
-      <div class="result-layout">
-        <div class="card summary" id="summary"></div>
-        <div class="card map-card"><div id="map"></div></div>
-      </div>
-      <div class="card"><ol class="timeline" id="timeline"></ol></div>
+      <div class="methods" id="methods"></div>
     </section>
 
-    <!-- ───────── חוקר טיסות ───────── -->
-    <section class="card" id="explore">
-      <h2>🔎 חוקר טיסות — לאן אפשר לטוס מכאן?</h2>
-      <p class="muted">כל היעדים במאגר, עם מחיר משוער מנקודת היציאה ובתאריך שבחרתם למעלה. לחצו על יעד כדי להוסיף אותו לטיול.</p>
-      <div class="explore-filters">
-        <label>סוג
-          <select id="exType">
-            <option value="0">כיוון אחד</option>
-            <option value="7">הלוך-חזור (שבוע)</option>
-            <option value="14">הלוך-חזור (שבועיים)</option>
-          </select>
-        </label>
-        <label>אזור
-          <select id="exRegion"><option value="">כל העולם</option></select>
-        </label>
-        <label>מחיר מקסימלי לנוסע
-          <input type="number" id="exMax" placeholder="ללא הגבלה" min="0" step="100">
-        </label>
-        <label>מיון
-          <select id="exSort">
-            <option value="price">הכי זול</option>
-            <option value="dist">הכי קרוב</option>
-            <option value="match">הכי מתאים לחוויות</option>
-            <option value="name">א־ב</option>
-          </select>
-        </label>
+    <!-- ───── התראות ───── -->
+    <section class="view" id="v-alerts">
+      <div class="panel">
+        <h2>התראות בזמן אמת</h2>
+        <div class="perm" id="permBox"></div>
+        <div class="toggles">
+          <label class="sw"><input type="checkbox" id="alSignals" checked><span></span>כל איתות חדש של שיטה פעילה</label>
+          <label class="sw"><input type="checkbox" id="alConsensus" checked><span></span>כשהתחזית המשולבת משנה כיוון</label>
+          <label class="sw"><input type="checkbox" id="alSound" checked><span></span>צליל</label>
+          <label class="sw"><input type="checkbox" id="alVibrate" checked><span></span>רטט (אנדרואיד)</label>
+        </div>
+        <button type="button" class="btn ghost" id="testAlert">🔔 שליחת התראת בדיקה</button>
       </div>
-      <div class="chips small" id="exInterestChips"></div>
-      <div class="explore-grid" id="exploreGrid"></div>
+
+      <div class="panel">
+        <h2>התראת מחיר</h2>
+        <form class="price-alert" id="priceForm">
+          <input type="number" step="0.01" id="priceInput" inputmode="decimal" placeholder="למשל 2700" required>
+          <button class="btn gold" type="submit">הוספה</button>
+        </form>
+        <ul class="feed" id="priceAlerts"></ul>
+      </div>
+
+      <div class="panel">
+        <div class="row-head"><h2>יומן התראות</h2><button type="button" class="btn ghost sm" id="clearLog">ניקוי</button></div>
+        <ul class="feed" id="log"></ul>
+      </div>
     </section>
 
-    <section class="card how" id="how">
-      <h2>איך זה עובד?</h2>
-      <div class="how-grid">
-        <div><span>1</span><h4>מגדירים תקציב וזמן</h4><p>כמה כסף יש לכם לטיסות, כמה ימים, וכמה ימים לפחות אתם רוצים בכל מקום.</p></div>
-        <div><span>2</span><h4>בוחרים איך לבנות</h4><p>מקסימום יעדים, לפי חוויות (מסיבות, חופים, טבע…), או לפי רשימת יעדים שחשוב לכם להגיע אליהם.</p></div>
-        <div><span>3</span><h4>האלגוריתם מחשב</h4><p>אלפי שילובים של מסלולים נבדקים — כולל עונתיות (חופים בחורף? סקי בקיץ?) ושוקי לואו-קוסט — ונבחרות 3 אופציות שונות.</p></div>
-        <div><span>4</span><h4>משווים ומזמינים</h4><p>לכל טיסה יש קישורים ל-7 אתרים (Google Flights, Skyscanner, Kayak, Momondo, Expedia, Trip.com, Aviasales) כדי למצוא את המחיר הזול ביותר, וגם חיפוש של כל המסלול ככרטיס אחד.</p></div>
+    <!-- ───── מידע ───── -->
+    <section class="view" id="v-info">
+      <div class="panel">
+        <h2>📲 התקנה בטלפון</h2>
+        <p><b>אייפון:</b> פתחו את האתר ב-Safari ← כפתור השיתוף ← <b>הוסף למסך הבית</b>. פתחו את GoldPulse מהאייקון והפעילו התראות (נדרש iOS 16.4 ומעלה).</p>
+        <p><b>אנדרואיד:</b> ב-Chrome ← תפריט ⋮ ← <b>התקן אפליקציה</b> / <b>הוסף למסך הבית</b>.</p>
+        <button type="button" class="btn gold" id="installBtn" hidden>התקנת האפליקציה</button>
+        <p class="muted">ההתראות פועלות כל עוד האפליקציה פתוחה (גם ברקע ברוב מכשירי האנדרואיד). התראות כשהאפליקציה סגורה לגמרי דורשות שרת — אפשר להוסיף בהמשך (למשל בוט טלגרם).</p>
       </div>
-      <p class="disclaimer">⚠️ המחירים באתר הם <b>הערכה</b> המבוססת על מרחק, שוקי לואו-קוסט, עונה וזמן עד ההמראה — לא מחירים בזמן אמת. המחיר הסופי ייקבע באתר ההזמנה.</p>
+      <div class="panel">
+        <h2>מאיפה המחיר?</h2>
+        <p>המחיר הוא של <b>PAXG (Pax Gold)</b> — מטבע שכל יחידה שלו מגובה באונקיית זהב פיזית בכספת בלונדון. הוא עוקב צמוד אחרי מחיר הזהב העולמי (XAU/USD), בדרך כלל בהפרש של עשיריות האחוז, ונסחר 24/7. הנתונים מגיעים בזמן אמת מ-Binance, ואם אין חיבור — מ-Coinbase.</p>
+        <p class="muted">מקור נוכחי: <span id="srcName">—</span></p>
+      </div>
+      <div class="panel warn">
+        <h2>⚠️ חשוב לקרוא</h2>
+        <p>GoldPulse הוא כלי ניתוח טכני ולימוד — <b>לא ייעוץ השקעות</b> ולא המלצה לקנות או למכור. אף שיטה לא יודעת לחזות את השוק בוודאות, ותוצאות עבר (כולל הבדיקה לאחור באתר) לא מבטיחות תוצאות בעתיד. מסחר יומי, ובמיוחד במינוף, עלול לגרום להפסד של כל הכסף. אל תסחרו בכסף שאתם לא יכולים להרשות לעצמכם להפסיד.</p>
+      </div>
     </section>
   </main>
 
-  <footer>FlyVia · נבנה באהבה לטיילים ✈️</footer>
+  <nav class="tabs" id="tabs">
+    <button type="button" data-view="forecast" class="active"><span>📈</span>תחזית</button>
+    <button type="button" data-view="methods"><span>🧭</span>שיטות</button>
+    <button type="button" data-view="alerts"><span>🔔</span>התראות<em id="alertBadge" hidden></em></button>
+    <button type="button" data-view="info"><span>ℹ️</span>מידע</button>
+  </nav>
 
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status"></div>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="js/data.js"></script>
-  <script src="js/pricing.js"></script>
-  <script src="js/planner.js"></script>
+  <script src="js/vendor/lightweight-charts.standalone.production.js"></script>
+  <script src="js/indicators.js"></script>
+  <script src="js/strategies.js"></script>
+  <script src="js/feed.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
