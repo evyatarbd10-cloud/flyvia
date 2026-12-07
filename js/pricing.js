@@ -74,6 +74,7 @@ function flightInfo(a, b) {
 
 function fmtDuration(h) {
   const total = Math.round(h * 12) * 5, hh = Math.floor(total / 60), mm = total % 60;
+  if (!hh) return `${mm} ד׳`;
   return mm ? `${hh} ש׳ ${mm} ד׳` : `${hh} ש׳`;
 }
 
