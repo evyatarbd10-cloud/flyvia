@@ -50,9 +50,15 @@ app.get('/api/analysis', (req, res) => { res.json(hub.analyses[tfOf(req.query.tf
 app.get('/api/forecasts', (_req, res) => { res.json(forecaster.current); });
 app.get('/api/forecasts/history', (req, res) => {
   const limit = Math.min(500, Number(req.query.limit) || 100);
-  const items = forecaster.history.filter(f => f.direction !== 'WAIT').slice(-limit).reverse()
-    .map(f => ({ ...f, outcome: forecaster.outcomes.get(f.id) || null }));
+  const items = forecaster.signals().slice(-limit).reverse();
   res.json({ stats: forecaster.stats(), items });
+});
+
+/** איתותים עצמאיים בטווח זמן — הסיכום השבועי מחושב בדפדפן (לפי אזור הזמן של המשתמש) */
+app.get('/api/signals', (req, res) => {
+  const from = Number(req.query.from) || 0, to = Number(req.query.to) || Date.now() / 1000;
+  const all = forecaster.signals();
+  res.json({ signals: all.filter(s => s.createdAt >= from && s.createdAt < to), first: all[0]?.createdAt ?? null });
 });
 
 app.get('/api/demo', needClient, wrap(async (req, res) => res.json(await demo.summary(clientOf(req)!))));

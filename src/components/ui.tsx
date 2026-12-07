@@ -10,7 +10,7 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 
 export function Card({ title, right, children, className }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cx('rounded-2xl border border-ink-700/80 bg-ink-850/90 shadow-[0_1px_0_rgba(255,255,255,0.03)_inset] animate-fadeIn', className)}>
+    <section className={cx('min-w-0 rounded-2xl border border-ink-700/80 bg-ink-850/90 shadow-[0_1px_0_rgba(255,255,255,0.03)_inset] animate-fadeIn', className)}>
       {(title || right) && (
         <header className="flex items-center justify-between gap-3 border-b border-ink-700/70 px-4 py-3">
           <h2 className="text-sm font-semibold tracking-wide text-ink-200">{title}</h2>

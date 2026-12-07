@@ -1,10 +1,11 @@
-import type { Forecast, ForecastOutcome, Horizon, StoredForecast } from '../../shared/types';
+import type { Forecast, Horizon } from '../../shared/types';
 import { HORIZONS } from '../../shared/types';
+import type { Signal } from '../../shared/report';
 import { fmt, fmtTime, useForecasts, useResource, useStatus } from '../api';
 import { useI18n } from '../i18n';
 import { Card, DirBadge, Empty, QualityBar, btnCls, cx } from '../components/ui';
 
-interface Hist { stats: { horizon: Horizon; total: number; resolved: number; tp: number; sl: number; expired: number; winRate: number | null; avgR: number | null; reliable: boolean }[]; items: (StoredForecast & { outcome: ForecastOutcome | null })[] }
+interface Hist { stats: { horizon: Horizon; total: number; resolved: number; tp: number; sl: number; expired: number; winRate: number | null; avgR: number | null; reliable: boolean }[]; items: Signal[] }
 
 /** מרחק מנקודת הכניסה — עובר נכון לברוקר גם כשהמחיר המוחלט שונה */
 export const distFromEntry = (f: Forecast, level: number | null) => f.entry && level != null ? Math.abs(level - (f.entry[0] + f.entry[1]) / 2) : null;

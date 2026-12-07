@@ -9,8 +9,9 @@ import { JournalPage } from './pages/Journal';
 import { RiskPage } from './pages/Risk';
 import { SystemPage } from './pages/System';
 import { SoonPage } from './pages/Soon';
+import { WeeklyPage } from './pages/Weekly';
 
-const PAGES: Page[] = ['dashboard', 'analysis', 'forecasts', 'demo', 'journal', 'risk', 'news', 'chat', 'backtest', 'alerts', 'system'];
+const PAGES: Page[] = ['dashboard', 'analysis', 'forecasts', 'demo', 'journal', 'weekly', 'risk', 'news', 'chat', 'backtest', 'alerts', 'system'];
 const fromHash = (): Page => { const h = location.hash.replace('#', '') as Page; return PAGES.includes(h) ? h : 'dashboard'; };
 
 export default function App() {
@@ -25,6 +26,7 @@ export default function App() {
       {page === 'forecasts' && <ForecastsPage onTrade={f => { setPreset(f); setPage('demo'); }} />}
       {page === 'demo' && <DemoPage preset={preset} clearPreset={() => setPreset(null)} />}
       {page === 'journal' && <JournalPage />}
+      {page === 'weekly' && <WeeklyPage />}
       {page === 'risk' && <RiskPage />}
       {page === 'system' && <SystemPage />}
       {(page === 'news' || page === 'chat' || page === 'backtest' || page === 'alerts') && <SoonPage id={page} />}

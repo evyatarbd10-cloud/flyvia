@@ -6,6 +6,7 @@ import type { Forecast, ForecastOutcome, Horizon, StoredForecast, TF } from '../
 import { HORIZONS } from '../shared/types';
 import type { MarketHub } from './market';
 import { newId, store } from './store';
+import { independentSignals } from '../shared/report';
 
 export class Forecaster extends EventEmitter {
   current: Partial<Record<Horizon, Forecast>> = {};
@@ -93,11 +94,15 @@ export class Forecaster extends EventEmitter {
     this.emit('outcome', o);
   }
 
+  /** איתותים עצמאיים (בלי חפיפה באותו טווח) עם התוצאה שלהם */
+  signals() { return independentSignals(this.history, id => this.outcomes.get(id)); }
+
   stats() {
+    const sigs = this.signals();
     return HORIZONS.map(h => {
-      const fs = this.history.filter(f => f.horizon === h && f.direction !== 'WAIT');
-      const res = fs.map(f => this.outcomes.get(f.id)).filter(o => o && o.result !== 'void') as ForecastOutcome[];
-      const wins = res.filter(o => o.pnlR > 0).length;
+      const fs = sigs.filter(f => f.horizon === h);
+      const res = fs.map(f => f.outcome).filter(Boolean) as ForecastOutcome[];
+      const tp = res.filter(o => o.result === 'tp').length, sl = res.filter(o => o.result === 'sl').length;
       return {
         horizon: h,
         total: fs.length,
@@ -105,7 +110,7 @@ export class Forecaster extends EventEmitter {
         tp: res.filter(o => o.result === 'tp').length,
         sl: res.filter(o => o.result === 'sl').length,
         expired: res.filter(o => o.result === 'expired').length,
-        winRate: res.length ? wins / res.length : null,
+        winRate: tp + sl ? tp / (tp + sl) : null, // יעד מתוך (יעד + סטופ)
         avgR: res.length ? res.reduce((s, o) => s + o.pnlR, 0) / res.length : null,
         // אחוז הצלחה מוצג כמדד אמין רק מ-30 תחזיות שהסתיימו ומעלה
         reliable: res.length >= 30,

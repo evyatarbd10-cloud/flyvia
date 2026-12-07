@@ -3,11 +3,12 @@ import type { TF } from '../../shared/types';
 import { HORIZONS } from '../../shared/types';
 import { fmt, fmtTime, useAnalysis, useCandles, useForecasts, useStatus, useTick } from '../api';
 import { distFromEntry } from './Forecasts';
+import { WeekCard } from './WeekCard';
 import { useI18n } from '../i18n';
 import { CandleChart, type Layer } from '../components/CandleChart';
 import { Card, DirBadge, Empty, LayerToggles, Price, QualityBar, Stat, StateBadge, TfSelect, cx } from '../components/ui';
 
-export function Dashboard({ go }: { go: (p: 'forecasts' | 'analysis') => void }) {
+export function Dashboard({ go }: { go: (p: 'forecasts' | 'analysis' | 'weekly') => void }) {
   const { t, lang } = useI18n();
   const [tf, setTf] = useState<TF>(() => (localStorage.getItem('goldai.tf') as TF) || '15m');
   const [layers, setLayers] = useState<Set<Layer>>(new Set(['ema', 'sr', 'fvg', 'structure']));
@@ -70,6 +71,7 @@ export function Dashboard({ go }: { go: (p: 'forecasts' | 'analysis') => void })
       </div>
 
       <div className="space-y-4">
+        <WeekCard onOpen={() => go('weekly')} />
         <Card title={t('dash.forecasts')} right={<button type="button" className="text-xs text-gold-400 hover:underline" onClick={() => go('forecasts')}>{t('dash.allForecasts')}</button>}>
           <div className="space-y-2">
             {HORIZONS.map(h => {
