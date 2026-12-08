@@ -2,6 +2,7 @@
    הבוט עונה ושולח רק לצ'אטים שמופיעים ב-TELEGRAM_CHAT_ID (האתר ציבורי — בלי רשימה כזו כל אחד היה יכול להירשם). */
 import type { Horizon, StoredForecast, ForecastOutcome } from '../shared/types';
 import { HORIZONS } from '../shared/types';
+import { HORIZON_TF } from '../shared/forecast';
 import { methodOf, pnlPoints, report, type Signal } from '../shared/report';
 import { config } from './config';
 import type { MarketHub } from './market';
@@ -10,6 +11,7 @@ import type { ResearchEngine } from './research/engine';
 import type { ForwardTrade, StrategyRecord } from '../shared/research/types';
 
 const H_NAME: Record<Horizon, string> = { '5m': '5 דקות', '15m': '15 דקות', '1h': 'שעה', '4h': '4 שעות', '24h': '24 שעות' };
+const RM_NAME: Record<string, string> = { fvg: 'FVG', ob: 'Order Block', bos: 'BOS', choch: 'CHoCH', sweep: 'Liquidity Sweep', sr: 'תמיכה/התנגדות', rsi: 'RSI', macd: 'MACD', ema: 'מגמת EMA', atr: 'ATR', fib: 'פיבונאצ׳י', candle: 'תבנית נרות', mtf: 'אישור טווח גבוה', news: 'חדשות' };
 const M_NAME: Record<string, string> = { structure: 'מבנה שוק', ema: 'EMA', htf: 'אישור טווח גבוה', rsi: 'RSI', macd: 'MACD', location: 'אזור ביקוש/היצע', pattern: 'תבנית נרות', breakout: 'פריצה' };
 const RES: Record<string, string> = { tp: '✅ הגיעה ליעד', sl: '❌ נעצרה בסטופ', expired: '⏹ נסגרה' };
 const DOWN_ALERT_SEC = 120;
@@ -105,47 +107,63 @@ export class TelegramBot {
   private wants(h: Horizon) { return config.telegram.horizons.includes(h); }
 
   /* ───── טקסטים ───── */
+  /** מחיר בפורמט קצר: עד ספרה אחת אחרי הנקודה (3759 / 3759.4) */
+  private px(v: number | null | undefined) { return v == null || !isFinite(v) ? '—' : String(Math.round(v * 10) / 10); }
+
+  /** בלוק העסקה בפורמט אחיד: XAUUSD BUY NOW 3759 / SL / TP / TP / TP */
+  private tradeBlock(dir: 1 | -1, price: number, sl: number, tps: number[], proxy: boolean) {
+    const side = dir === 1 ? 'BUY' : 'SELL';
+    if (proxy) {
+      // במצב PAXG המחירים לא של XAU — שולחים מרחקים בדולרים מהכניסה
+      return [`<b>XAUUSD ${side} NOW</b> (מחיר השוק אצל הברוקר)`, `SL: ${this.px(Math.abs(price - sl))}$ ${dir === 1 ? 'מתחת' : 'מעל'}`, ...tps.map(x => `TP: ${this.px(Math.abs(x - price))}$ ${dir === 1 ? 'מעל' : 'מתחת'}`)];
+    }
+    return [`<b>XAUUSD ${side} NOW ${this.px(price)}</b>`, `SL: ${this.px(sl)}`, ...tps.map(x => `TP: ${this.px(x)}`)];
+  }
+
+  /** השיטה שהאתר השתמש בה: המנוע, טווח הזמן, והשיטות שתמכו/התנגדו */
+  private methodLines(f: StoredForecast) {
+    const dir = f.direction === 'LONG' ? 1 : -1;
+    const name = (x: { key: string; p?: Record<string, string | number> }) => {
+      const m = methodOf(x.key); if (!m) return null;
+      return m === 'structure' && x.p?.ev ? `${M_NAME[m]} (${String(x.p.ev).toUpperCase()})` : M_NAME[m];
+    };
+    const uniq = (xs: (string | null)[]) => [...new Set(xs.filter(Boolean) as string[])];
+    const sup = uniq(f.factors.filter(x => x.score * dir >= 0.2).sort((a, b) => Math.abs(b.score * b.weight) - Math.abs(a.score * a.weight)).map(name));
+    const opp = uniq(f.factors.filter(x => x.score * dir <= -0.2).map(name));
+    const { tf, htf } = HORIZON_TF[f.horizon];
+    return [
+      `📊 <b>שיטה:</b> ${f.pick ? 'עסקת היום ⭐ — ' : ''}מנוע ניתוח v1 · ${H_NAME[f.horizon]} (נרות ${tf} + אישור ${htf}) · איכות ${f.quality}/100`,
+      sup.length ? `✅ תמכו: ${sup.join(', ')}` : '',
+      opp.length ? `❌ נגד: ${opp.join(', ')}` : '',
+    ];
+  }
+
   signalText(f: StoredForecast) {
     const st = this.hub.status();
     const dir = f.direction === 'LONG' ? 1 : -1;
-    const mid = f.entry ? (f.entry[0] + f.entry[1]) / 2 : f.price;
-    const dSl = Math.abs(mid - f.sl!), dTp = Math.abs(f.tp! - mid);
-    const sup = [...new Set(f.factors.filter(x => x.score * dir >= 0.2).map(x => methodOf(x.key)).filter(Boolean) as string[])].map(m => M_NAME[m]);
     const fails = f.pick ? f.waitReasons.map(w => FAIL[w.key]).filter(Boolean) : [];
     const lines = [
-      this.research?.active() ? '' : '🔬 <i>איתות מחקר — עדיין אין אסטרטגיה עם יתרון סטטיסטי מוכח (NO TRADE). נמדד וירטואלית.</i>',
-      f.pick ? `⭐ <b>עסקת היום</b> — נבחרה אוטומטית כדי לעמוד במינימום של ${config.dailyPicks.length} עסקאות ביום` : '',
-      `${f.direction === 'LONG' ? '🟢' : '🔴'} <b>${f.direction} · ${H_NAME[f.horizon]}</b>`,
-      `${esc(st.instrument)} ${f2(f.price)} · איכות ${f.quality}/100`,
-      '',
-      st.isProxy ? `כניסה: במחיר השוק אצל הברוקר` : `כניסה: ${f2(f.entry?.[0])}–${f2(f.entry?.[1])}`,
-      `SL: ${st.isProxy ? '' : f2(f.sl) + ' · '}${f2(dSl)}$ ${dir === 1 ? 'מתחת' : 'מעל'} לכניסה`,
-      ...(f.tps
-        ? [...f.tps.map((x, i) => `TP${i + 1}: ${st.isProxy ? '' : f2(x) + ' · '}${f2(Math.abs(x - mid))}$ ${dir === 1 ? 'מעל' : 'מתחת'} לכניסה`),
-           `<i>שליש בכל יעד · אחרי TP1 הזיזו את הסטופ למחיר הכניסה</i>`, `סיכון/סיכוי עד TP2: 1:${f2(f.rr)}`]
-        : [`TP: ${st.isProxy ? '' : f2(f.tp) + ' · '}${f2(dTp)}$ ${dir === 1 ? 'מעל' : 'מתחת'} לכניסה`, `סיכון/סיכוי: 1:${f2(f.rr)}`]),
-      sup.length ? `שיטות שתמכו: ${sup.join(', ')}` : '',
-      `העסקה פתוחה עד סטופ או יעד (בלי פקיעה בזמן)`,
-      f.pick ? (fails.length ? `⚠️ לא עברה את כל המסננים: ${fails.join(', ')}. בטחון נמוך מאיתות רגיל — שקלו סיכון קטן יותר.` : '✓ עברה את כל המסננים.') : '',
-      st.isProxy ? '\n⚠️ המחיר כרגע הוא PAXG — השתמשו במרחקים בדולרים ולא במחירים.' : '',
+      ...this.tradeBlock(dir, f.price, f.sl!, f.tps ?? [f.tp!], st.isProxy),
+      '¶',
+      ...this.methodLines(f),
+      f.tps ? '<i>שליש בכל TP · אחרי TP1 הזיזו את הסטופ לכניסה</i>' : '',
+      f.pick && fails.length ? `⚠️ לא עברה: ${fails.join(', ')} — שקלו סיכון קטן יותר` : '',
+      this.research?.active() ? '' : '🔬 <i>איתות מחקר — אין עדיין יתרון סטטיסטי מוכח</i>',
       this.link('#forecasts'),
     ];
-    return lines.filter(l => l !== '').join('\n');
+    return lines.filter(l => l !== '').join('\n').replace('\n¶\n', '\n\n');
   }
 
   activeText(st: StrategyRecord, t: ForwardTrade) {
-    const risk = Math.abs(t.entry - t.sl), dir = t.dir === 1 ? 'LONG' : 'SHORT';
     return [
-      `🏅 <b>אסטרטגיה מאושרת v${st.version}</b> · ${t.dir === 1 ? '🟢' : '🔴'} <b>${dir}</b> · ${st.def.tf}`,
-      `שילוב: ${esc(st.key)}`,
-      `כניסה: ${f2(t.entry)}`,
-      `SL: ${f2(t.sl)} · ${f2(risk)}$ ${t.dir === 1 ? 'מתחת' : 'מעל'}`,
-      ...(t.tps
-        ? [...t.tps.map((x, i) => `TP${i + 1}: ${f2(x)} · ${f2(Math.abs(x - t.entry))}$ ${t.dir === 1 ? 'מעל' : 'מתחת'}`), '<i>שליש בכל יעד · אחרי TP1 הסטופ עובר לכניסה</i>']
-        : [`TP: ${f2(t.tp)} · ${f2(risk * st.def.rr)}$ ${t.dir === 1 ? 'מעל' : 'מתחת'}`]),
+      ...this.tradeBlock(t.dir, t.entry, t.sl, t.tps ?? [t.tp], false),
+      '¶',
+      `🏅 <b>שיטה:</b> אסטרטגיה מאושרת v${st.version} · נרות ${st.def.tf}`,
+      `✅ שילוב: ${st.def.methods.map(m => RM_NAME[m] ?? m).join(st.def.ordered ? ' → ' : ' + ')}`,
       `בבדיקה על נתונים חדשים: הצלחה ${st.test.winRate == null ? '—' : Math.round(st.test.winRate * 100) + '%'} (${st.test.n} עסקאות), תוחלת ${LRI(sgn(st.test.expectancy) + 'R')}`,
+      t.tps ? '<i>שליש בכל TP · אחרי TP1 הסטופ עובר לכניסה</i>' : '',
       this.link('#lab'),
-    ].filter(Boolean).join('\n');
+    ].filter(l => l !== '').join('\n').replace('\n¶\n', '\n\n');
   }
 
   outcomeText(s: Signal) {
