@@ -13,19 +13,19 @@ function TelegramCard({ tg, onSent }: { tg: TelegramStatus; onSent: () => void }
     catch (e) { setMsg({ ok: false, text: t(e instanceof ApiError ? e.code : 'e.network') }); }
     finally { setBusy(false); }
   };
-  const ready = tg.configured && tg.chats > 0 && !tg.lastError;
+  const ready = tg.configured && tg.chats > 0;
   const row = (k: string, v: React.ReactNode, tone?: 'ok' | 'bad') => (
     <div className="flex justify-between gap-3 border-b border-ink-800 py-2 text-sm"><span className="shrink-0 text-ink-400">{t(k)}</span><span className={cx('text-end', tone === 'ok' && 'text-bull', tone === 'bad' && 'text-bear')}>{v}</span></div>
   );
   return (
-    <Card title={t('tg.title')} right={<span className={cx('rounded px-2 py-0.5 text-[11px]', ready ? 'bg-bull/15 text-bull' : 'bg-ink-700 text-ink-300')}>{ready ? t('tg.active') : tg.configured ? t('tg.partial') : t('sys.notConfigured')}</span>}>
+    <Card title={t('tg.title')} right={<span className={cx('rounded px-2 py-0.5 text-[11px]', ready ? (tg.lastError ? 'bg-gold-500/15 text-gold-300' : 'bg-bull/15 text-bull') : 'bg-ink-700 text-ink-300')}>{ready ? (tg.lastError ? t('tg.activeWarn') : t('tg.active')) : tg.configured ? t('tg.partial') : t('sys.notConfigured')}</span>}>
       <p className="mb-2 text-xs text-ink-400">{t('tg.what')}</p>
       {tg.configured && <>
         {row('tg.bot', tg.username ? <a className="text-gold-300 underline" href={`https://t.me/${tg.username}`} target="_blank" rel="noreferrer">@{tg.username}</a> : '—')}
         {row('tg.chats', tg.chats || t('sys.no'), tg.chats ? 'ok' : 'bad')}
         {row('tg.horizons', tg.horizons.map(h => t('h.' + h)).join(', '))}
         {row('tg.lastSent', <span className="num">{fmtTime(tg.lastSent, lang, true)}</span>)}
-        {tg.lastError && row('sys.error', tg.lastError, 'bad')}
+        {tg.lastError && row('sys.error', <>{tg.lastError}{tg.lastErrorAt ? <span className="num ms-1 text-ink-500">({fmtTime(tg.lastErrorAt, lang, true)})</span> : null}{ready && <div className="text-[11px] text-ink-400">{t('tg.transient')}</div>}</>, 'bad')}
       </>}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button type="button" className={btnCls.ghost} disabled={busy || !tg.configured || !tg.chats} onClick={test}>{busy ? t('common.loading') : t('tg.test')}</button>

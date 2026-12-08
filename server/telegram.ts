@@ -39,6 +39,8 @@ const timeStr = (t: number, tz: string, withDate = false) => new Date(t * 1000).
 export class TelegramBot {
   username: string | null = null;
   lastError: string | null = null;
+  lastErrorAt: number | null = null;
+  private setError(m: string) { this.lastError = m; this.lastErrorAt = Date.now() / 1000; console.error(m); }
   lastSent: number | null = null;
   private offset = 0;
   private queue: { chat: string; text: string; tries?: number; plain?: boolean }[] = [];
@@ -54,7 +56,7 @@ export class TelegramBot {
 
   get chats() { return config.telegram.chatIds; }
   status() {
-    return { configured: !!config.telegram.token, username: this.username, chats: this.chats.length, horizons: config.telegram.horizons, lastError: this.lastError, lastSent: this.lastSent };
+    return { configured: !!config.telegram.token, username: this.username, chats: this.chats.length, horizons: config.telegram.horizons, lastError: this.lastError, lastErrorAt: this.lastErrorAt, lastSent: this.lastSent };
   }
 
   async start() {
@@ -97,7 +99,7 @@ export class TelegramBot {
       this.username = me.username;
       await this.call('deleteWebhook', {}); // getUpdates לא עובד כשמוגדר webhook
       this.lastError = this.chats.length ? null : 'לא הוגדר TELEGRAM_CHAT_ID — שלחו /start לבוט כדי לקבל את המספר';
-    } catch (e: any) { this.lastError = `טלגרם: ${e.message}`; console.error(this.lastError); }
+    } catch (e: any) { this.setError(`טלגרם: ${e.message}`); }
   }
 
   private wants(h: Horizon) { return config.telegram.horizons.includes(h); }
@@ -212,8 +214,7 @@ export class TelegramBot {
         this.lastSent = Date.now() / 1000;
         if (this.chats.length) this.lastError = null;
       } catch (e: any) {
-        this.lastError = `שליחה לטלגרם נכשלה: ${e.message}`;
-        console.error('telegram send', e.message);
+        this.setError(`שליחה לטלגרם נכשלה: ${e.message}`);
         const wait = Number(/retry after (\d+)/i.exec(e.message)?.[1]);
         const tries = (m.tries ?? 0) + 1;
         if (wait) { this.queue.unshift(m); await new Promise(r => setTimeout(r, wait * 1000)); }
@@ -234,9 +235,13 @@ export class TelegramBot {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), ms);
     try {
-      const r = await fetch(`${this.api}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}), signal: ctl.signal });
+      let r: Response;
+      try { r = await fetch(`${this.api}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}), signal: ctl.signal }); }
+      catch (e: any) { throw new Error(`${e.message}${e.cause?.code ? ` (${e.cause.code})` : ''} — תקלת רשת זמנית, ננסה שוב`); }
       const j: any = await r.json().catch(() => ({}));
       if (!j.ok) throw new Error(r.status === 401 ? 'הטוקן לא תקין (בדקו את TELEGRAM_BOT_TOKEN)' : `${r.status} ${j.description || ''}`.trim());
+      // הקשר עם טלגרם תקין שוב — תקלה רגעית קודמת כבר לא רלוונטית
+      if (this.lastError && this.chats.length) { this.lastError = null; this.lastErrorAt = null; }
       return j.result;
     } finally { clearTimeout(timer); }
   }
@@ -248,7 +253,7 @@ export class TelegramBot {
         const ups = await this.call('getUpdates', { offset: this.offset, timeout: 25, allowed_updates: ['message'] }, 35000);
         for (const u of ups) { this.offset = u.update_id + 1; if (u.message?.text) this.onMessage(String(u.message.chat.id), u.message.text.trim()); }
       } catch (e: any) {
-        if (!/abort/i.test(e.message)) { this.lastError = `טלגרם: ${e.message}`; await new Promise(r => setTimeout(r, 10000)); }
+        if (!/abort/i.test(e.message)) { this.setError(`טלגרם: ${e.message}`); await new Promise(r => setTimeout(r, 10000)); }
       }
     }
   }
