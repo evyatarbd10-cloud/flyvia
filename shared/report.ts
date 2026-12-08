@@ -43,17 +43,33 @@ export function independentSignals(history: StoredForecast[], outcomes: (id: str
 /** רווח בדולרים לאונקייה. בעסקה עם שלושה יעדים — הרווח המשוקלל של כל החלקים (pnlR × סיכון) */
 export const pnlPoints = (s: Signal) => !s.outcome ? null : s.outcome.tpHits != null ? s.outcome.pnlR * Math.abs(s.price - s.sl) : (s.outcome.exitPrice - s.price) * (s.direction === 'LONG' ? 1 : -1);
 
-interface Agg { n: number; wins: number; losses: number; expired: number; r: number; pts: number }
-const agg = (xs: Signal[]): Agg & { winRate: number | null } => {
+/** כל עסקה היא רווח או הפסד. עסקאות ישנות שנסגרו בזמן (לפני שבוטלה הפקיעה) — לפי הסימן של התוצאה, בלי לשנות את הנתונים שנשמרו */
+export const isWin = (o: ForecastOutcome) => o.result === 'tp' || (o.result === 'expired' && o.pnlR > 0);
+
+/** פילוח לפי יעדים — רק לעסקאות עם שלושה יעדים: סטופ לפני TP1 / TP1 בלבד / TP2 / TP3 */
+export interface Ladder { n: number; sl: number; tp1: number; tp2: number; tp3: number; r: number }
+export function ladderOf(os: (ForecastOutcome | null | undefined)[]): Ladder {
+  const L: Ladder = { n: 0, sl: 0, tp1: 0, tp2: 0, tp3: 0, r: 0 };
+  for (const o of os) {
+    if (!o || o.tpHits == null || o.result === 'void') continue;
+    L.n++; L.r += o.pnlR;
+    if (o.tpHits === 0) L.sl++; else if (o.tpHits === 1) L.tp1++; else if (o.tpHits === 2) L.tp2++; else L.tp3++;
+  }
+  L.r = round(L.r);
+  return L;
+}
+
+interface Agg { n: number; wins: number; losses: number; r: number; pts: number }
+const agg = (xs: Signal[]): Agg & { winRate: number | null; ladder: Ladder } => {
   const done = xs.filter(s => s.outcome);
-  const a: Agg = { n: xs.length, wins: 0, losses: 0, expired: 0, r: 0, pts: 0 };
+  const a: Agg = { n: xs.length, wins: 0, losses: 0, r: 0, pts: 0 };
   for (const s of done) {
     const o = s.outcome!;
-    if (o.result === 'tp') a.wins++; else if (o.result === 'sl') a.losses++; else a.expired++;
+    if (isWin(o)) a.wins++; else a.losses++;
     a.r += o.pnlR; a.pts += pnlPoints(s)!;
   }
-  // אחוז הצלחה = יעד מתוך (יעד + סטופ). עסקאות שפקעו נכללות בסכום ה-R אבל לא באחוז
-  return { ...a, r: round(a.r), pts: round(a.pts), winRate: a.wins + a.losses ? a.wins / (a.wins + a.losses) : null };
+  // אחוז הצלחה = רווחים מתוך כל העסקאות שנסגרו
+  return { ...a, r: round(a.r), pts: round(a.pts), winRate: a.wins + a.losses ? a.wins / (a.wins + a.losses) : null, ladder: ladderOf(done.map(s => s.outcome)) };
 };
 const round = (v: number) => Math.round(v * 100) / 100;
 

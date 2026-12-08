@@ -82,7 +82,7 @@ export function LearningPage({ go }: { go: (p: 'lab') => void }) {
         <Card title={t('lc.lessons')}>
           {s.lessons.length ? <ul className="space-y-2 text-sm">{s.lessons.map((l: any) => (
             <li key={l.forecastId} className="border-b border-ink-800 pb-2">
-              <div className="flex justify-between text-xs"><span className="num text-ink-400">{fmtTime(l.at, lang, true)}</span><span className={cx('num', tone(l.pnlR))}>{t('fc.res.' + l.result)} {sgn(l.pnlR)}R</span></div>
+              <div className="flex justify-between text-xs"><span className="num text-ink-400">{fmtTime(l.at, lang, true)}</span><span className={cx('num', tone(l.pnlR))}>{t(l.result === 'expired' ? (l.pnlR > 0 ? 'fc.res.win' : 'fc.res.loss') : 'fc.res.' + l.result)} {sgn(l.pnlR)}R</span></div>
               <div className="text-ink-200">{l.notes.slice(0, 3).map((n: Msg) => tm(n)).join(' · ') || t('lc.noNotes')}</div>
             </li>
           ))}</ul> : <Empty>{t('lc.noLessons')}</Empty>}

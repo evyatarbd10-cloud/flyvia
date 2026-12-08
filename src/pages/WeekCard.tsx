@@ -23,7 +23,7 @@ export function WeekCard({ onOpen }: { onOpen: () => void }) {
       {r && (
         <div className="num mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
           <span className="font-sans text-ink-300">{t('wk.signals')}: <b className="num text-ink-100">{r.total.n}</b></span>
-          <span className="text-bull">✓ {r.total.wins}</span><span className="text-bear">✗ {r.total.losses}</span><span className="text-ink-400">⌛ {r.total.expired}</span>
+          <span className="text-bull">✓ {r.total.wins}</span><span className="text-bear">✗ {r.total.losses}</span>
           {r.total.n - r.open > 0 && <b className={r.total.r > 0 ? 'text-bull' : r.total.r < 0 ? 'text-bear' : ''}>{r.total.r > 0 ? '+' : ''}{fmt(r.total.r)}R</b>}
         </div>
       )}

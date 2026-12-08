@@ -1,4 +1,5 @@
 /* סיכום שבועי: כל עסקה פוטנציאלית שהמערכת זיהתה, איך הסתיימה, ואילו שיטות עבדו */
+import { LadderTable } from '../components/LadderTable';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { TradeModal } from '../components/TradeModal';
 import { report, pnlPoints, type Signal } from '../../shared/report';
@@ -90,22 +91,23 @@ export function WeeklyPage() {
         {/* סיכום במילים */}
         <Card>
           <p className="text-base leading-relaxed text-ink-100">
-            {t('wk.sentence', { n: r.total.n, w: r.total.wins, l: r.total.losses, e: r.total.expired, o: r.open })}{' '}
+            {t('wk.sentence', { n: r.total.n, w: r.total.wins, l: r.total.losses, o: r.open })}{' '}
             {r.total.n - r.open > 0 && <>{t('wk.sentence2')} <b className={cx('num', tone(r.total.r))}>{sign(r.total.r)}R</b> (<b className={cx('num', tone(r.total.pts))}>{sign(r.total.pts)}$</b> {t('wk.perOz')}).</>}
           </p>
           {r.total.n - r.open > 0 && <p className="mt-2 text-sm text-ink-300">{t('wk.lotExample', { v: '\u2066' + sign(r.total.pts * 10) + '$\u2069' })}</p>}
           <p className="mt-3 text-[11px] text-ink-400">{t('wk.disclaimer')}</p>
         </Card>
 
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           <Stat label={t('wk.signals')} value={r.total.n} />
           <Stat label={t('wk.wins')} value={<span className="text-bull">{r.total.wins}</span>} />
           <Stat label={t('wk.losses')} value={<span className="text-bear">{r.total.losses}</span>} />
-          <Stat label={t('wk.expired')} value={r.total.expired} />
-          <Stat label={t('fc.win')} value={r.total.winRate == null ? '—' : `${Math.round(r.total.winRate * 100)}%`} sub={r.total.wins + r.total.losses + r.total.expired < 20 ? t('wk.small') : undefined} />
+          <Stat label={t('fc.win')} value={r.total.winRate == null ? '—' : `${Math.round(r.total.winRate * 100)}%`} sub={r.total.wins + r.total.losses < 20 ? t('wk.small') : undefined} />
           <Stat label={t('wk.totalR')} value={<span className={tone(r.total.r)}>{sign(r.total.r)}R</span>} sub={t('wk.maxDD', { v: fmt(r.maxDrawdownR) })} />
           <Stat label={t('wk.open')} value={r.open} sub={t('wk.lossStreak', { n: r.maxLossStreak })} />
         </div>
+
+        {r.total.ladder.n > 0 && <Card title={t('ld.title')}><LadderTable rows={[{ label: t('ld.total'), ladder: r.total.ladder, hl: true }, ...r.byKind.filter(k => r.byKind.some(x => x.key === 'pick' && x.n)).map(k => ({ label: t('wk.kind.' + k.key), ladder: k.ladder })), ...r.byHorizon.map(h => ({ label: t('h.' + h.key), ladder: h.ladder }))]} /></Card>}
 
         {r.curve.length > 1 && <Card title={t('wk.curve')}><Curve points={r.curve} /></Card>}
 
@@ -135,10 +137,10 @@ export function WeeklyPage() {
 
           <Card title={t('wk.byHorizon')}>
             <table className="w-full text-sm">
-              <thead className="text-xs text-ink-400"><tr className="border-b border-ink-700"><th className="py-2 text-start">⏱</th><th className="text-end">{t('wk.signals')}</th><th className="text-end">TP / SL / ⌛</th><th className="text-end">{t('fc.win')}</th><th className="text-end">R</th></tr></thead>
+              <thead className="text-xs text-ink-400"><tr className="border-b border-ink-700"><th className="py-2 text-start">⏱</th><th className="text-end">{t('wk.signals')}</th><th className="text-end">{t('wk.wl')}</th><th className="text-end">{t('fc.win')}</th><th className="text-end">R</th></tr></thead>
               <tbody className="num">{[...(r.byKind.some(k => k.key === 'pick' && k.n) ? r.byKind.filter(k => k.n).map(k => ({ ...k, label: t('wk.kind.' + k.key) })) : []), ...r.byHorizon.filter(h => h.n).map(h => ({ ...h, label: t('h.' + h.key) }))].map(h => (
                 <tr key={h.label} className={cx('border-b border-ink-800', (h.key === 'pick' || h.key === 'signal') && 'bg-gold-500/5')}><td className="py-2 font-sans">{h.label}</td><td className="text-end">{h.n}</td>
-                  <td className="text-end"><span className="text-bull">{h.wins}</span> / <span className="text-bear">{h.losses}</span> / {h.expired}</td>
+                  <td className="text-end"><span className="text-bull">{h.wins}</span> / <span className="text-bear">{h.losses}</span></td>
                   <td className="text-end">{h.winRate == null ? '—' : `${Math.round(h.winRate * 100)}%`}</td><td className={cx('text-end', tone(h.r))}>{sign(h.r)}</td></tr>
               ))}</tbody>
             </table>
@@ -149,7 +151,7 @@ export function WeeklyPage() {
               <tbody className="num">
                 {[...r.byDirection.map(x => ({ ...x, label: x.key })), ...r.byDay.map(x => ({ ...x, label: dayName(x.key) }))].filter(x => x.n).map(x => (
                   <tr key={x.label} className="border-b border-ink-800"><td className="py-2 font-sans">{x.label}</td><td className="text-end">{x.n}</td>
-                    <td className="text-end"><span className="text-bull">{x.wins}</span> / <span className="text-bear">{x.losses}</span> / {x.expired}</td>
+                    <td className="text-end"><span className="text-bull">{x.wins}</span> / <span className="text-bear">{x.losses}</span></td>
                     <td className={cx('text-end', tone(x.r))}>{sign(x.r)}R</td></tr>
                 ))}
               </tbody>
@@ -183,7 +185,7 @@ export function WeeklyPage() {
                       <td className="py-2">{fmtTime(s.createdAt, lang, true)}</td><td className="font-sans">{s.pick && <span title={t('pick.title')}>⭐ </span>}{t('h.' + s.horizon)}</td><td><DirBadge dir={s.direction} /></td>
                       <td className="text-end">{fmt(s.price)}</td><td className="text-end text-bear">{fmt(s.sl)}</td><td className="text-end text-bull">{s.tps ? <span className="text-xs">{s.tps.map(x => fmt(x)).join(' / ')}</span> : fmt(s.tp)}</td>
                       <td className="text-end">{s.outcome ? fmt(s.outcome.exitPrice) : '—'}</td>
-                      <td className="text-end font-sans">{s.outcome ? <span className={tone(s.outcome.pnlR)}>{s.outcome.tpHits ? t('tp3.hits', { n: s.outcome.tpHits }) : t('fc.res.' + s.outcome.result)} <span className="num">({sign(s.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
+                      <td className="text-end font-sans">{s.outcome ? <span className={tone(s.outcome.pnlR)}>{s.outcome.tpHits ? t('tp3.hits', { n: s.outcome.tpHits }) : t(s.outcome.result === 'expired' ? (s.outcome.pnlR > 0 ? 'fc.res.win' : 'fc.res.loss') : 'fc.res.' + s.outcome.result)} <span className="num">({sign(s.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
                       <td className={cx('text-end', tone(pts))}>{pts == null ? '—' : sign(pts)}</td>
                       <td className="text-end font-sans text-xs text-ink-400">{fmtDur(dur(s))}</td>
                     </tr>

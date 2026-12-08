@@ -125,7 +125,7 @@ export function makePick(h: Horizon, A: Analysis, H: Analysis, now = Math.floor(
       direction: dir === 1 ? 'LONG' : 'SHORT',
       entry: [r2(L.entry[0]), r2(L.entry[1])], sl: r2(L.sl), tp: r2(L.tp), tps: L.tps.map(r2) as [number, number, number], rr: r2(L.rr),
       waitReasons: fails, alternative: null,
-      invalidation: [{ key: 'inv.close', p: { lvl: r2(L.sl), tf: A.tf } }, { key: 'inv.time', p: { bars: 6, tf: A.tf } }],
+      invalidation: [{ key: 'inv.close', p: { lvl: r2(L.sl), tf: A.tf } }],
     },
   };
 }
@@ -161,7 +161,6 @@ export function makeForecast(h: Horizon, A: Analysis, H: Analysis, now = Math.fl
           { key: 'inv.close', p: { lvl: r2(L.sl), tf: A.tf } },
           { key: dir === 1 ? 'inv.chochDown' : 'inv.chochUp', p: { tf: A.tf } },
           { key: 'inv.htf', p: { tf: H.tf } },
-          { key: 'inv.time', p: { bars: 6, tf: A.tf } },
         ],
       };
     }

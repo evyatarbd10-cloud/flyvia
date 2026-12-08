@@ -1,15 +1,15 @@
 /* Forecaster — מייצר תחזיות לכל טווח, שומר כל תחזית חדשה (append-only) ובודק בפועל אם הגיעה ליעד או לסטופ.
    כך נמדדת איכות המערכת על נתונים אמיתיים ולא על הנחות. */
-import { scaleExpire, scalePnl, scaleStart, scaleStep } from '../shared/scaleout';
+import { scalePnl, scaleStart, scaleStep } from '../shared/scaleout';
 import { EventEmitter } from 'node:events';
-import { blockedForecast, expirySec, HORIZON_TF, makeForecast, makePick } from '../shared/forecast';
+import { blockedForecast, HORIZON_TF, makeForecast, makePick } from '../shared/forecast';
 import { config } from './config';
 import { buildSnapshot, excursion } from './research/lessons';
-import type { Forecast, ForecastOutcome, Horizon, StoredForecast, TF } from '../shared/types';
-import { HORIZONS } from '../shared/types';
+import type { Candle, Forecast, ForecastOutcome, Horizon, StoredForecast, TF } from '../shared/types';
+import { HORIZONS, TF_SEC } from '../shared/types';
 import type { MarketHub } from './market';
 import { newId, store } from './store';
-import { independentSignals } from '../shared/report';
+import { independentSignals, isWin, ladderOf } from '../shared/report';
 
 export class Forecaster extends EventEmitter {
   current: Partial<Record<Horizon, Forecast>> = {};
@@ -112,10 +112,28 @@ export class Forecaster extends EventEmitter {
   private evaluate() {
     const m1 = this.hub.candles['1m'];
     if (!m1?.length) return;
-    try { this.evaluateAll(m1); } finally { this.tpReady = true; }
+    try { this.evaluateAll(m1 as Candle[]); } finally { this.tpReady = true; }
   }
 
-  private evaluateAll(m1: NonNullable<typeof this.hub.candles['1m']>) {
+  /** הנרות מתחילת העסקה ועד עכשיו: נרות דקה, ואם העסקה ישנה מהזיכרון של נרות הדקה — נרות גסים יותר למילוי הפער
+      (כללים שמרניים: סטופ קודם בכל נר, כך שנר גס לא מייפה תוצאה) */
+  private pathFrom(start: number): Candle[] {
+    const m1 = this.hub.candles['1m'] || [];
+    const m1Start = m1[0]?.time ?? Infinity;
+    if (m1Start <= start) return m1.filter(k => k.time >= start);
+    for (const tf of ['5m', '15m', '1h', '4h', '1d'] as TF[]) {
+      const arr = this.hub.candles[tf], sec = TF_SEC[tf];
+      if (!arr?.length || arr[0].time > start) continue;
+      const s0 = Math.ceil(start / sec) * sec;
+      const coarse = arr.filter(k => k.time >= s0 && k.time + sec <= m1Start);
+      const cEnd = coarse.length ? coarse[coarse.length - 1].time + sec : s0;
+      return [...coarse, ...m1.filter(k => k.time >= cEnd)];
+    }
+    return m1.filter(k => k.time >= start);
+  }
+
+  /** כל עסקה נשארת פתוחה עד סטופ או יעד — בלי פקיעה בזמן. התוצאה תמיד רווח או הפסד */
+  private evaluateAll(m1: Candle[]) {
     const now = Date.now() / 1000;
     const feed = this.hub.status().feed;
     for (const f of this.history) {
@@ -124,20 +142,14 @@ export class Forecaster extends EventEmitter {
       const dir = f.direction === 'LONG' ? 1 : -1;
       const entry = f.price;
       const risk = Math.abs(entry - f.sl);
-      const after = m1.filter(k => k.time >= f.createdAt - (f.createdAt % 60) + 60);
+      const after = this.pathFrom(f.createdAt - (f.createdAt % 60) + 60);
       let result: ForecastOutcome['result'] | null = null, exitPrice = 0, exitTime = 0;
       if (f.tps) {
         // שלושה יעדים: שליש בכל יעד, סטופ לכניסה אחרי TP1. pnlR = הרווח המשוקלל של כל החלקים
         const S = scaleStart(dir, entry, f.sl, f.tps);
-        const exp = f.createdAt + expirySec(f.horizon);
         for (const k of after) {
-          if (k.time >= exp) break;
           scaleStep(S, k.high, k.low);
           if (S.done) { exitTime = k.time; break; }
-        }
-        if (!S.done && now >= exp && after.length) {
-          const k = [...after].reverse().find(x => x.time < exp) || after[after.length - 1];
-          scaleExpire(S, k.close); exitTime = exp;
         }
         // התראה על יעד ביניים (TP1/TP2) — כדי להזיז סטופ לכניסה. אחרי הפעלה מחדש: לא שולחים שוב יעדים ישנים
         if (!S.done && S.hits > (this.tpSeen.get(f.id) ?? 0)) {
@@ -146,9 +158,9 @@ export class Forecaster extends EventEmitter {
         }
         if (!S.done) continue;
         this.tpSeen.delete(f.id);
-        // הצלחה = לפחות TP1 הושג (הרווח ממומש והסטופ בכניסה); סטופ לפני TP1 = הפסד; פקיעה בלי יעד = פקעה
-        result = S.hits >= 1 ? 'tp' : S.closedBy === 'sl' ? 'sl' : 'expired';
-        const ex = excursion(m1, f, exitTime);
+        // רווח = לפחות TP1 הושג (שליש ממומש והסטופ בכניסה); הפסד = סטופ לפני TP1
+        result = S.hits >= 1 ? 'tp' : 'sl';
+        const ex = excursion(after, f, exitTime);
         this.record({ id: newId(), forecastId: f.id, result, exitPrice: Math.round(S.exit! * 100) / 100, exitTime, pnlR: Math.round((scalePnl(S) / risk) * 100) / 100, tpHits: S.hits,
           mfe: ex.mfe, mae: ex.mae, mfeR: ex.mfeR, maeR: ex.maeR, ...(ex.wentAgainstFirst != null ? { wentAgainstFirst: ex.wentAgainstFirst } : {}) });
         continue;
@@ -159,13 +171,8 @@ export class Forecaster extends EventEmitter {
         if (hitSL) { result = 'sl'; exitPrice = f.sl; exitTime = k.time; break; }
         if (hitTP) { result = 'tp'; exitPrice = f.tp; exitTime = k.time; break; }
       }
-      const exp = f.createdAt + expirySec(f.horizon);
-      if (!result && now >= exp && after.length) {
-        const k = [...after].reverse().find(x => x.time < exp) || after[after.length - 1];
-        result = 'expired'; exitPrice = k.close; exitTime = exp;
-      }
       if (!result) continue;
-      const ex = excursion(m1, f, exitTime);
+      const ex = excursion(after, f, exitTime);
       this.record({ id: newId(), forecastId: f.id, result, exitPrice, exitTime, pnlR: Math.round(((exitPrice - entry) * dir / risk) * 100) / 100,
         mfe: ex.mfe, mae: ex.mae, mfeR: ex.mfeR, maeR: ex.maeR, ...(ex.wentAgainstFirst != null ? { wentAgainstFirst: ex.wentAgainstFirst } : {}) });
     }
@@ -186,15 +193,14 @@ export class Forecaster extends EventEmitter {
     const rows: { key: Horizon | 'pick'; fs: typeof all }[] = [...HORIZONS.map(h => ({ key: h as Horizon | 'pick', fs: sigs.filter(f => f.horizon === h) })), { key: 'pick', fs: all.filter(s => s.pick) }];
     return rows.map(({ key: h, fs }) => {
       const res = fs.map(f => f.outcome).filter(Boolean) as ForecastOutcome[];
-      const tp = res.filter(o => o.result === 'tp').length, sl = res.filter(o => o.result === 'sl').length;
+      const tp = res.filter(isWin).length, sl = res.length - tp;
       return {
         horizon: h,
         total: fs.length,
         resolved: res.length,
-        tp: res.filter(o => o.result === 'tp').length,
-        sl: res.filter(o => o.result === 'sl').length,
-        expired: res.filter(o => o.result === 'expired').length,
-        winRate: tp + sl ? tp / (tp + sl) : null, // יעד מתוך (יעד + סטופ)
+        tp, sl,
+        winRate: res.length ? tp / res.length : null, // רווח מתוך כל העסקאות שנסגרו (אין פקיעה — רק רווח או הפסד)
+        ladder: ladderOf(res),
         avgR: res.length ? res.reduce((s, o) => s + o.pnlR, 0) / res.length : null,
         // אחוז הצלחה מוצג כמדד אמין רק מ-30 תחזיות שהסתיימו ומעלה
         reliable: res.length >= 30,

@@ -1,3 +1,5 @@
+import { LadderTable } from '../components/LadderTable';
+import type { Ladder } from '../../shared/report';
 import { TpLadder } from '../components/TpLadder';
 import type { Forecast, Horizon } from '../../shared/types';
 import { HORIZONS } from '../../shared/types';
@@ -9,7 +11,7 @@ import { useCallback, useState } from 'react';
 import { TradeModal } from '../components/TradeModal';
 import { ModeBanner } from './Lab';
 
-interface Hist { stats: { horizon: Horizon | 'pick'; total: number; resolved: number; tp: number; sl: number; expired: number; winRate: number | null; avgR: number | null; reliable: boolean }[]; items: Signal[] }
+interface Hist { stats: { horizon: Horizon | 'pick'; total: number; resolved: number; tp: number; sl: number; ladder: Ladder; winRate: number | null; avgR: number | null; reliable: boolean }[]; items: Signal[] }
 
 /** מרחק מנקודת הכניסה — עובר נכון לברוקר גם כשהמחיר המוחלט שונה */
 export const distFromEntry = (f: Forecast, level: number | null) => f.entry && level != null ? Math.abs(level - (f.entry[0] + f.entry[1]) / 2) : null;
@@ -154,13 +156,13 @@ export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[520px] text-sm">
             <thead className="text-xs text-ink-400"><tr className="border-b border-ink-700">
-              <th className="py-2 text-start">⏱</th><th className="text-end">{t('fc.total')}</th><th className="text-end">{t('fc.resolved')}</th><th className="text-end">TP / SL / ⌛</th><th className="text-end">{t('fc.win')}</th><th className="text-end">{t('fc.avgR')}</th>
+              <th className="py-2 text-start">⏱</th><th className="text-end">{t('fc.total')}</th><th className="text-end">{t('fc.resolved')}</th><th className="text-end">{t('wk.wl')}</th><th className="text-end">{t('fc.win')}</th><th className="text-end">{t('fc.avgR')}</th>
             </tr></thead>
             <tbody className="num">
               {hist?.stats.map(s => (
                 <tr key={s.horizon} className={cx('border-b border-ink-800', s.horizon === 'pick' && 'bg-gold-500/5')}>
                   <td className="py-2 font-sans">{s.horizon === 'pick' ? '⭐ ' + t('pick.short') : t('h.' + s.horizon)}</td><td className="text-end">{s.total}</td><td className="text-end">{s.resolved}</td>
-                  <td className="text-end"><span className="text-bull">{s.tp}</span> / <span className="text-bear">{s.sl}</span> / {s.expired}</td>
+                  <td className="text-end"><span className="text-bull">{s.tp}</span> / <span className="text-bear">{s.sl}</span></td>
                   <td className="text-end">{s.winRate == null ? '—' : `${Math.round(s.winRate * 100)}%`} {s.winRate != null && !s.reliable && <span className="font-sans text-[10px] text-ink-500">{t('fc.few')}</span>}</td>
                   <td className={cx('text-end', (s.avgR ?? 0) > 0 ? 'text-bull' : (s.avgR ?? 0) < 0 ? 'text-bear' : '')}>{s.avgR == null ? '—' : fmt(s.avgR)}</td>
                 </tr>
@@ -168,6 +170,10 @@ export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
             </tbody>
           </table>
         </div>
+      </Card>
+
+      <Card title={t('ld.title')}>
+        <LadderTable rows={(hist?.stats ?? []).map(s => ({ label: s.horizon === 'pick' ? '⭐ ' + t('pick.short') : t('h.' + s.horizon), ladder: s.ladder, hl: s.horizon === 'pick' }))} />
       </Card>
 
       <Card title={t('fc.history')}>
@@ -182,7 +188,7 @@ export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
                   <tr key={f.id} className="cursor-pointer border-b border-ink-800 hover:bg-ink-800/40" onClick={() => setOpen(f.id)}>
                     <td className="py-2">{fmtTime(f.createdAt, lang, true)}</td><td className="font-sans">{f.pick && '⭐ '}{t('h.' + f.horizon)}</td><td><DirBadge dir={f.direction} /></td>
                     <td className="text-end">{fmt(f.price)}</td><td className="text-end text-bear">{fmt(f.sl)}</td><td className="text-end text-bull">{f.tps ? <span className="text-xs">{f.tps.map(x => fmt(x)).join(' / ')}</span> : fmt(f.tp)}</td><td className="text-end">{f.quality}</td>
-                    <td className="text-end font-sans">{f.outcome ? <span className={f.outcome.pnlR > 0 ? 'text-bull' : 'text-bear'}>{f.outcome.tpHits ? t('tp3.hits', { n: f.outcome.tpHits }) : t('fc.res.' + f.outcome.result)} <span className="num">({f.outcome.pnlR > 0 ? '+' : ''}{fmt(f.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
+                    <td className="text-end font-sans">{f.outcome ? <span className={f.outcome.pnlR > 0 ? 'text-bull' : 'text-bear'}>{f.outcome.tpHits ? t('tp3.hits', { n: f.outcome.tpHits }) : t(f.outcome.result === 'expired' ? (f.outcome.pnlR > 0 ? 'fc.res.win' : 'fc.res.loss') : 'fc.res.' + f.outcome.result)} <span className="num">({f.outcome.pnlR > 0 ? '+' : ''}{fmt(f.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
                   </tr>
                 ))}
               </tbody>

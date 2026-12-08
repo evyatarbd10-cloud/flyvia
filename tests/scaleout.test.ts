@@ -40,3 +40,12 @@ test('3TP: SHORT', () => {
   const s = scaleStart(-1, 100, 110, [90, 80, 70]); scaleStep(s, 99, 89); scaleStep(s, 100.5, 95);
   assert.equal(s.hits, 1); assert.equal(s.done, true); assert.ok(Math.abs(s.realized - 10 / 3) < 1e-9);
 });
+
+import { isWin, ladderOf } from '../shared/report';
+test('פילוח יעדים ורווח/הפסד בלי פקיעה', () => {
+  const o = (result: any, pnlR: number, tpHits?: number) => ({ id: 'x', forecastId: 'y', result, exitPrice: 0, exitTime: 0, pnlR, ...(tpHits != null ? { tpHits } : {}) });
+  const L = ladderOf([o('sl', -1, 0), o('tp', 0.33, 1), o('tp', 1, 2), o('tp', 2, 3), o('tp', 1.5), o('void', 0, 0)]);
+  assert.deepEqual({ ...L }, { n: 4, sl: 1, tp1: 1, tp2: 1, tp3: 1, r: 2.33 });
+  assert.equal(isWin(o('expired', 0.2) as any), true);
+  assert.equal(isWin(o('expired', -0.2) as any), false);
+});

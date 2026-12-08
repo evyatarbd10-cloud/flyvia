@@ -2,7 +2,6 @@
    הבוט עונה ושולח רק לצ'אטים שמופיעים ב-TELEGRAM_CHAT_ID (האתר ציבורי — בלי רשימה כזו כל אחד היה יכול להירשם). */
 import type { Horizon, StoredForecast, ForecastOutcome } from '../shared/types';
 import { HORIZONS } from '../shared/types';
-import { expirySec, HORIZON_TF } from '../shared/forecast';
 import { methodOf, pnlPoints, report, type Signal } from '../shared/report';
 import { config } from './config';
 import type { MarketHub } from './market';
@@ -11,9 +10,8 @@ import type { ResearchEngine } from './research/engine';
 import type { ForwardTrade, StrategyRecord } from '../shared/research/types';
 
 const H_NAME: Record<Horizon, string> = { '5m': '5 דקות', '15m': '15 דקות', '1h': 'שעה', '4h': '4 שעות', '24h': '24 שעות' };
-const TF_NAME: Record<string, string> = { '1m': 'דקה', '5m': '5 דק׳', '15m': '15 דק׳', '30m': '30 דק׳', '1h': 'שעה', '4h': '4 שעות', '1d': 'יום' };
 const M_NAME: Record<string, string> = { structure: 'מבנה שוק', ema: 'EMA', htf: 'אישור טווח גבוה', rsi: 'RSI', macd: 'MACD', location: 'אזור ביקוש/היצע', pattern: 'תבנית נרות', breakout: 'פריצה' };
-const RES: Record<string, string> = { tp: '✅ הגיעה ליעד', sl: '❌ נעצרה בסטופ', expired: '⌛ פקעה' };
+const RES: Record<string, string> = { tp: '✅ הגיעה ליעד', sl: '❌ נעצרה בסטופ', expired: '⏹ נסגרה' };
 const DOWN_ALERT_SEC = 120;
 /** מסננים שעסקת היום לא עברה — בשפה פשוטה */
 const FAIL: Record<string, string> = { 'w.weak': 'הכיוון חלש', 'w.mixed': 'האינדיקטורים חלוקים', 'w.htf': 'סותרת את טווח הזמן הגבוה', 'w.overbought': 'RSI בקניית יתר', 'w.oversold': 'RSI במכירת יתר', 'w.noRoom': 'יש מכשול לפני היעד' };
@@ -106,12 +104,11 @@ export class TelegramBot {
 
   /* ───── טקסטים ───── */
   signalText(f: StoredForecast) {
-    const tz = config.telegram.tz, st = this.hub.status();
+    const st = this.hub.status();
     const dir = f.direction === 'LONG' ? 1 : -1;
     const mid = f.entry ? (f.entry[0] + f.entry[1]) / 2 : f.price;
     const dSl = Math.abs(mid - f.sl!), dTp = Math.abs(f.tp! - mid);
     const sup = [...new Set(f.factors.filter(x => x.score * dir >= 0.2).map(x => methodOf(x.key)).filter(Boolean) as string[])].map(m => M_NAME[m]);
-    const tf = HORIZON_TF[f.horizon].tf;
     const fails = f.pick ? f.waitReasons.map(w => FAIL[w.key]).filter(Boolean) : [];
     const lines = [
       this.research?.active() ? '' : '🔬 <i>איתות מחקר — עדיין אין אסטרטגיה עם יתרון סטטיסטי מוכח (NO TRADE). נמדד וירטואלית.</i>',
@@ -126,7 +123,7 @@ export class TelegramBot {
            `<i>שליש בכל יעד · אחרי TP1 הזיזו את הסטופ למחיר הכניסה</i>`, `סיכון/סיכוי עד TP2: 1:${f2(f.rr)}`]
         : [`TP: ${st.isProxy ? '' : f2(f.tp) + ' · '}${f2(dTp)}$ ${dir === 1 ? 'מעל' : 'מתחת'} לכניסה`, `סיכון/סיכוי: 1:${f2(f.rr)}`]),
       sup.length ? `שיטות שתמכו: ${sup.join(', ')}` : '',
-      `תוקף: ${6} נרות של ${TF_NAME[tf]} (עד ${timeStr(f.createdAt + expirySec(f.horizon), tz)})`,
+      `העסקה פתוחה עד סטופ או יעד (בלי פקיעה בזמן)`,
       f.pick ? (fails.length ? `⚠️ לא עברה את כל המסננים: ${fails.join(', ')}. בטחון נמוך מאיתות רגיל — שקלו סיכון קטן יותר.` : '✓ עברה את כל המסננים.') : '',
       st.isProxy ? '\n⚠️ המחיר כרגע הוא PAXG — השתמשו במרחקים בדולרים ולא במחירים.' : '',
       this.link('#forecasts'),
@@ -169,8 +166,9 @@ export class TelegramBot {
     const best = r.methods.filter(m => m.support.n >= 2).sort((a, b) => b.support.r - a.support.r);
     const lines = [
       head,
-      `עסקאות: <b>${t.n}</b> · ✅ ${t.wins} · ❌ ${t.losses} · ⌛ ${t.expired}${r.open ? ` · פתוחות ${r.open}` : ''}`,
-      t.winRate != null ? `אחוז הצלחה (יעד מול סטופ): <b>${Math.round(t.winRate * 100)}%</b>${t.wins + t.losses < 20 ? ' (מדגם קטן)' : ''}` : '',
+      `עסקאות: <b>${t.n}</b> · ✅ ${t.wins} · ❌ ${t.losses}${r.open ? ` · פתוחות ${r.open}` : ''}`,
+      t.ladder.n ? `🎯 פילוח יעדים (${t.ladder.n}): סטופ ${t.ladder.sl} · TP1 בלבד ${t.ladder.tp1} · עד TP2 ${t.ladder.tp2} · עד TP3 ${t.ladder.tp3}` : '',
+      t.winRate != null ? `אחוז הצלחה (רווח מתוך העסקאות שנסגרו): <b>${Math.round(t.winRate * 100)}%</b>${t.wins + t.losses < 20 ? ' (מדגם קטן)' : ''}` : '',
       `סה״כ: <b>${LRI(sgn(t.r) + 'R')}</b> (${LRI(sgn(t.pts) + '$')} לאונקייה · ${LRI(sgn(t.pts * 10) + '$')} ב-0.10 לוט)`,
       `ירידה מקסימלית: ${f2(r.maxDrawdownR)}R · רצף הפסדים: ${r.maxLossStreak}`,
       '',
