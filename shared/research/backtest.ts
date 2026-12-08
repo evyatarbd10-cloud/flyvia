@@ -2,6 +2,7 @@
    כללים שמרניים: כניסה בפתיחת הנר שאחרי האיתות (לא במחיר הסגירה שכבר ידוע), עלויות על כל עסקה,
    אם סטופ ויעד באותו נר — נספר סטופ, עסקה אחת בכל פעם (בלי חפיפה — עסקאות עצמאיות יותר). */
 import { active, METHOD_KIND, REGIMES, type Features, type MethodId, type RegimeKind } from './features';
+import { scaleExpire, scaleStart, scaleStep } from '../scaleout';
 import { autocorr1, blockBootstrapCI, effectiveN, mean, pValuePositive, wilson } from './stats';
 
 export interface StrategyDef {
@@ -16,6 +17,8 @@ export interface StrategyDef {
   window: number;
   /** יציאה בזמן אחרי מקסימום נרות */
   maxBars: number;
+  /** שלושה יעדים: rr×⅓, rr×⅔, rr (עם rr=3 → 1R/2R/3R). שליש בכל יעד, סטופ לכניסה אחרי TP1 */
+  scale?: boolean;
   /** מסחר רק במצב שוק מסוים (אסטרטגיה למצב שוק) */
   regime?: { kind: RegimeKind; value: number } | null;
 }
@@ -27,6 +30,8 @@ export interface Trade {
   signal: number; entryIdx: number; exitIdx: number; dir: 1 | -1;
   entry: number; exit: number; sl: number; tp: number;
   result: 'tp' | 'sl' | 'timeout';
+  /** בעסקה עם שלושה יעדים: כמה הושגו */
+  tpHits?: number;
   /** רווח נקי בדולרים לאונקייה אחרי עלויות */
   pnl: number;
   /** רווח נקי ביחידות סיכון (R) */
@@ -73,18 +78,28 @@ export function backtest(F: Features, d: StrategyDef, costs: Costs, from: number
     const dir = s, e = i + 1;
     const entry = F.open[e], risk = d.slAtr * a;
     const sl = entry - dir * risk, tp = entry + dir * risk * d.rr;
-    let result: Trade['result'] = 'timeout', exit = F.close[last], x = last, mfe = 0, mae = 0;
+    let result: Trade['result'] = 'timeout', exit = F.close[last], x = last, mfe = 0, mae = 0, gross = 0, tpHits: number | undefined;
+    const S = d.scale ? scaleStart(dir, entry, sl, [entry + dir * risk * d.rr / 3, entry + dir * risk * d.rr * 2 / 3, tp]) : null;
     for (let j = e; j <= last; j++) {
       const fav = dir === 1 ? F.high[j] - entry : entry - F.low[j];
       const adv = dir === 1 ? entry - F.low[j] : F.high[j] - entry;
       mfe = Math.max(mfe, fav); mae = Math.max(mae, adv);
+      if (S) {
+        scaleStep(S, F.high[j], F.low[j]);
+        if (S.done) { result = S.closedBy === 'tp' ? 'tp' : 'sl'; exit = S.exit!; x = j; break; }
+        continue;
+      }
       const hitSl = dir === 1 ? F.low[j] <= sl : F.high[j] >= sl;
       const hitTp = dir === 1 ? F.high[j] >= tp : F.low[j] <= tp;
       if (hitSl) { result = 'sl'; exit = sl; x = j; break; }
       if (hitTp) { result = 'tp'; exit = tp; x = j; break; }
     }
-    const pnl = (exit - entry) * dir - cost;
+    if (S) { scaleExpire(S, F.close[last]); gross = S.realized; tpHits = S.hits; }
+    else gross = (exit - entry) * dir;
+    // עלות אחת לעסקה (המרווח משולם פעם אחת על כל הגודל, גם כשסוגרים בחלקים)
+    const pnl = gross - cost;
     out.push({
+      ...(tpHits != null ? { tpHits } : {}),
       signal: i, entryIdx: e, exitIdx: x, dir, entry, exit, sl, tp, result, pnl, r: pnl / risk,
       mfeR: mfe / risk, maeR: mae / risk,
       regime: [F.regime.trend[i], F.regime.vol[i], F.regime.session[i], F.regime.event[i]],

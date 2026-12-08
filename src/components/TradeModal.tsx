@@ -28,7 +28,7 @@ export function TradeModal({ id, onClose }: { id: string | null; onClose: () => 
   }, [id, onClose]);
   if (!id) return null;
   const f = d?.forecast, o = d?.outcome, s = f?.snapshot, L = d?.lesson;
-  const Row = ({ k, v, cls }: { k: string; v: ReactNode; cls?: string }) => <div className="flex justify-between gap-3 border-b border-ink-800 py-1.5 text-sm"><span className="text-ink-400">{t(k)}</span><span className={cx('text-end', cls)}>{v}</span></div>;
+  const Row = ({ k, v, cls, raw }: { k: string; v: ReactNode; cls?: string; raw?: boolean }) => <div className="flex justify-between gap-3 border-b border-ink-800 py-1.5 text-sm"><span className="text-ink-400">{raw ? k : t(k)}</span><span className={cx('text-end', cls)}>{v}</span></div>;
   const Sec = ({ title, children }: { title: string; children: ReactNode }) => <section className="rounded-xl border border-ink-700/70 bg-ink-900/60 p-3"><h3 className="mb-2 text-xs font-semibold text-gold-300">{t(title)}</h3>{children}</section>;
   const factorList = (xs: Factor[], cls: string) => xs.length ? <ul className="space-y-0.5 text-sm">{xs.map(x => <li key={x.key} className="flex gap-2"><span className={cls}>{x.score > 0 ? '▲' : x.score < 0 ? '▼' : '•'}</span><span className="flex-1 text-ink-200">{tm({ key: x.key, p: x.p }, x.score)}</span><span className="num text-[10px] text-ink-500">{fmt(x.score, 2)}</span></li>)}</ul> : <p className="text-xs text-ink-500">—</p>;
 
@@ -57,10 +57,12 @@ export function TradeModal({ id, onClose }: { id: string | null; onClose: () => 
               <Row k="td.entry" v={<span className="num">{fmt(f.price)}</span>} />
               <Row k="td.exit" v={<span className="num">{o ? fmt(o.exitPrice) : '—'}</span>} />
               <Row k="td.sl" v={<span className="num text-bear">{fmt(f.sl)} <span className="text-ink-500">({fmt(Math.abs(f.price - (f.sl ?? f.price)))}$)</span></span>} />
-              <Row k="td.tp" v={<span className="num text-bull">{fmt(f.tp)} <span className="text-ink-500">({fmt(Math.abs((f.tp ?? f.price) - f.price))}$)</span></span>} />
+              {f.tps ? f.tps.map((x, i) => <Row key={i} k={`TP${i + 1}`} raw v={<span className="num text-bull">{fmt(x)} <span className="text-ink-500">({fmt(Math.abs(x - f.price))}$)</span>{o?.tpHits != null && o.tpHits > i && <span className="ms-1">✓</span>}</span>} />)
+                : <Row k="td.tp" v={<span className="num text-bull">{fmt(f.tp)} <span className="text-ink-500">({fmt(Math.abs((f.tp ?? f.price) - f.price))}$)</span></span>} />}
+              {f.tps && <p className="py-1 text-[11px] text-ink-400">{t('tp3.note')}</p>}
               <Row k="td.rr" v={<span className="num">1 : {fmt(f.rr, 2)}</span>} />
               <Row k="td.score" v={<span className="num">{f.quality}/100 · {fmt(f.score, 2)}</span>} />
-              <Row k="td.closeReason" v={o ? t('td.cr.' + o.result) : '—'} cls={o ? tone(o.pnlR) : ''} />
+              <Row k="td.closeReason" v={o ? (o.tpHits ? t('tp3.hits', { n: o.tpHits }) + (o.tpHits < 3 ? ' · ' + t(Math.abs(o.exitPrice - f.price) < 0.01 ? 'td.cr.be' : 'td.cr.expired') : '') : t('td.cr.' + o.result)) : '—'} cls={o ? tone(o.pnlR) : ''} />
             </Sec>
 
             <Sec title="td.pnl">
@@ -141,7 +143,7 @@ const Chip = ({ ok, children }: { ok: boolean; children: ReactNode }) => <span c
 /** גרף נרות קטן מצילום המצב (60 הנרות שלפני הכניסה) + קווי כניסה/סטופ/יעד/יציאה */
 function MiniChart({ s, f, exit }: { s: any; f: StoredForecast; exit: number | null }) {
   const c = s.candles, n = c.t.length, W = 420, H = 170, pad = 4;
-  const lines = [f.price, f.sl, f.tp, exit].filter((v): v is number => v != null);
+  const lines = [f.price, f.sl, ...(f.tps ?? [f.tp]), exit].filter((v): v is number => v != null);
   const hi = Math.max(...c.h, ...lines), lo = Math.min(...c.l, ...lines);
   const y = (v: number) => pad + (hi - v) / (hi - lo || 1) * (H - 2 * pad), bw = (W - 60) / n;
   const line = (v: number | null, color: string, dash = '') => v == null ? null : <g><line x1={0} x2={W} y1={y(v)} y2={y(v)} stroke={color} strokeDasharray={dash} strokeWidth={1} /><text x={W - 2} y={y(v) - 2} textAnchor="end" fontSize="9" fill={color}>{fmt(v)}</text></g>;
@@ -151,7 +153,7 @@ function MiniChart({ s, f, exit }: { s: any; f: StoredForecast; exit: number | n
         const up = c.c[i] >= c.o[i], x = i * bw + bw / 2, col = up ? '#22c55e' : '#ef4444';
         return <g key={i}><line x1={x} x2={x} y1={y(c.h[i])} y2={y(c.l[i])} stroke={col} /><rect x={x - bw * 0.35} width={bw * 0.7} y={y(Math.max(c.o[i], c.c[i]))} height={Math.max(1, Math.abs(y(c.o[i]) - y(c.c[i])))} fill={col} /></g>;
       })}
-      {line(f.price, '#d4af37')}{line(f.sl, '#ef4444', '4 3')}{line(f.tp, '#22c55e', '4 3')}{line(exit, '#94a3b8', '2 2')}
+      {line(f.price, '#d4af37')}{line(f.sl, '#ef4444', '4 3')}{(f.tps ?? [f.tp]).map((v, i) => <g key={i}>{line(v, '#22c55e', '4 3')}</g>)}{line(exit, '#94a3b8', '2 2')}
     </svg>
   );
 }

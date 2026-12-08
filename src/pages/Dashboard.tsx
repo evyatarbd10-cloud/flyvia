@@ -87,7 +87,7 @@ export function Dashboard({ go }: { go: (p: 'forecasts' | 'analysis' | 'weekly' 
                   {f && f.direction !== 'WAIT' && (
                     <div className="num mt-2 grid grid-cols-3 gap-1 text-[11px] text-ink-300">
                       <span>{t('fc.sl')}: <b className="text-bear">{market?.isProxy ? `${fmt(distFromEntry(f, f.sl))}$` : fmt(f.sl)}</b></span>
-                      <span>{t('fc.tp')}: <b className="text-bull">{market?.isProxy ? `${fmt(distFromEntry(f, f.tp))}$` : fmt(f.tp)}</b></span>
+                      <span>{t('fc.tp')}: <b className="text-bull">{(f.tps ?? [f.tp]).map(x => market?.isProxy ? `${fmt(distFromEntry(f, x))}$` : fmt(x)).join(' / ')}</b></span>
                       <span>R:R <b className="text-ink-100">1:{fmt(f.rr, 1)}</b></span>
                     </div>
                   )}

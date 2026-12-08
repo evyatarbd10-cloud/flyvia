@@ -181,9 +181,9 @@ export function WeeklyPage() {
                   return (<Fragment key={s.id}>
                     <tr className="cursor-pointer border-b border-ink-800 hover:bg-ink-800/40" onClick={() => setModal(s.id)}>
                       <td className="py-2">{fmtTime(s.createdAt, lang, true)}</td><td className="font-sans">{s.pick && <span title={t('pick.title')}>⭐ </span>}{t('h.' + s.horizon)}</td><td><DirBadge dir={s.direction} /></td>
-                      <td className="text-end">{fmt(s.price)}</td><td className="text-end text-bear">{fmt(s.sl)}</td><td className="text-end text-bull">{fmt(s.tp)}</td>
+                      <td className="text-end">{fmt(s.price)}</td><td className="text-end text-bear">{fmt(s.sl)}</td><td className="text-end text-bull">{s.tps ? <span className="text-xs">{s.tps.map(x => fmt(x)).join(' / ')}</span> : fmt(s.tp)}</td>
                       <td className="text-end">{s.outcome ? fmt(s.outcome.exitPrice) : '—'}</td>
-                      <td className="text-end font-sans">{s.outcome ? <span className={tone(s.outcome.pnlR)}>{t('fc.res.' + s.outcome.result)} <span className="num">({sign(s.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
+                      <td className="text-end font-sans">{s.outcome ? <span className={tone(s.outcome.pnlR)}>{s.outcome.tpHits ? t('tp3.hits', { n: s.outcome.tpHits }) : t('fc.res.' + s.outcome.result)} <span className="num">({sign(s.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
                       <td className={cx('text-end', tone(pts))}>{pts == null ? '—' : sign(pts)}</td>
                       <td className="text-end font-sans text-xs text-ink-400">{fmtDur(dur(s))}</td>
                     </tr>

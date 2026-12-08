@@ -1,0 +1,42 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { scaleExpire, scaleStart, scaleStep } from '../shared/scaleout';
+
+const L = () => scaleStart(1, 100, 90, [110, 120, 130]); // LONG, סיכון 10
+
+test('3TP: סטופ לפני TP1 = הפסד מלא', () => {
+  const s = L(); scaleStep(s, 105, 89);
+  assert.equal(s.done, true); assert.equal(s.hits, 0); assert.equal(s.closedBy, 'sl'); assert.equal(s.realized, -10);
+});
+
+test('3TP: נר שנוגע גם בסטופ וגם ביעד — נספר סטופ', () => {
+  const s = L(); scaleStep(s, 111, 89);
+  assert.equal(s.hits, 0); assert.equal(s.realized, -10);
+});
+
+test('3TP: TP1 ואז חזרה לכניסה — שליש ברווח, השאר באפס', () => {
+  const s = L(); scaleStep(s, 111, 101);
+  assert.equal(s.hits, 1); assert.equal(s.stop, 100); assert.equal(s.done, false);
+  scaleStep(s, 105, 99.5);
+  assert.equal(s.done, true); assert.equal(s.closedBy, 'sl'); assert.ok(Math.abs(s.realized - 10 / 3) < 1e-9);
+});
+
+test('3TP: יעד ונגיעה בכניסה באותו נר — היתרה נסגרת בכניסה (שמרני)', () => {
+  const s = L(); scaleStep(s, 111, 99);
+  assert.equal(s.done, true); assert.equal(s.hits, 1); assert.ok(Math.abs(s.realized - 10 / 3) < 1e-9);
+});
+
+test('3TP: כל היעדים = 2R', () => {
+  const s = L(); scaleStep(s, 121, 101); scaleStep(s, 131, 115);
+  assert.equal(s.done, true); assert.equal(s.hits, 3); assert.equal(s.closedBy, 'tp'); assert.ok(Math.abs(s.realized - 20) < 1e-9);
+});
+
+test('3TP: פקיעה אחרי TP1 — היתרה במחיר הסגירה', () => {
+  const s = L(); scaleStep(s, 112, 101); scaleExpire(s, 106);
+  assert.equal(s.closedBy, 'time'); assert.ok(Math.abs(s.realized - (10 / 3 + (2 / 3) * 6)) < 1e-9);
+});
+
+test('3TP: SHORT', () => {
+  const s = scaleStart(-1, 100, 110, [90, 80, 70]); scaleStep(s, 99, 89); scaleStep(s, 100.5, 95);
+  assert.equal(s.hits, 1); assert.equal(s.done, true); assert.ok(Math.abs(s.realized - 10 / 3) < 1e-9);
+});

@@ -115,7 +115,7 @@ export function researchRoutes(app: express.Express, engine: ResearchEngine, for
   const tradeDetail = (f: StoredForecast) => {
     const o = forecaster.outcomes.get(f.id) ?? null;
     const dir = f.direction === 'LONG' ? 1 : -1, cost = costPerTrade(config.research.costs);
-    const pts = o && o.result !== 'void' ? (o.exitPrice - f.price) * dir : null;
+    const pts = o && o.result !== 'void' ? (o.tpHits != null ? o.pnlR * Math.abs(f.price - (f.sl ?? f.price)) : (o.exitPrice - f.price) * dir) : null;
     const dirOf = (x: { score: number }) => Math.sign(x.score) * dir;
     return {
       forecast: f, outcome: o, lesson: engine.lessons.get(f.id) ?? null,
@@ -138,7 +138,7 @@ export function researchRoutes(app: express.Express, engine: ResearchEngine, for
       const d = tradeDetail(f);
       return {
         id: s.id, opened: iso(s.createdAt), closed: o ? iso(o.exitTime) : null, horizon: s.horizon, direction: s.direction, daily_pick: !!s.pick,
-        entry: s.price, sl: s.sl, tp: s.tp, rr: s.rr, exit: o?.exitPrice ?? null, result: o?.result ?? 'open', r: o?.pnlR ?? null,
+        entry: s.price, sl: s.sl, tp: s.tp, tp1: s.tps?.[0] ?? null, tp2: s.tps?.[1] ?? null, tp3: s.tps?.[2] ?? null, tp_hits: o?.tpHits ?? null, rr: s.rr, exit: o?.exitPrice ?? null, result: o?.result ?? 'open', r: o?.pnlR ?? null,
         pnl_per_oz: d.pnl?.points ?? null, pnl_net_per_oz: d.pnl?.net ?? null, pnl_pct: d.pnl?.pct ?? null, duration_min: d.durationMin,
         quality: s.quality, mfe_r: o?.mfeR ?? null, mae_r: o?.maeR ?? null, strategy: d.strategy,
         supporting: d.supporting.map(x => x.key).join(' '), opposing: d.opposing.map(x => x.key).join(' '),
@@ -155,7 +155,7 @@ export function researchRoutes(app: express.Express, engine: ResearchEngine, for
     }),
     lessons: () => [...engine.lessons.values()].map(l => ({ ...l, at: iso(l.at), useful: l.useful.join(' '), misleading: l.misleading.join(' '), similar: l.similar ? `${l.similar.n} @ ${Math.round((l.similar.winRate ?? 0) * 100)}%` : null, notes: l.notes.map(n => n.key).join(' ') })),
     strategies: () => [...engine.strategies.values()].map(s => ({
-      version: s.version, id: s.id, key: s.key, tf: s.def.tf, sl_atr: s.def.slAtr, rr: s.def.rr, ordered: s.def.ordered, regime: s.def.regime ? JSON.stringify(s.def.regime) : null,
+      version: s.version, id: s.id, key: s.key, tf: s.def.tf, sl_atr: s.def.slAtr, rr: s.def.rr, three_tps: !!s.def.scale, ordered: s.def.ordered, regime: s.def.regime ? JSON.stringify(s.def.regime) : null,
       status: s.status, score: s.score, created: iso(s.createdAt), source: s.source,
       train_n: s.train.n, train_win: s.train.winRate, train_exp: s.train.expectancy,
       val_n: s.val.n, val_win: s.val.winRate, val_exp: s.val.expectancy,

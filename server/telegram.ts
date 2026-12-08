@@ -71,6 +71,17 @@ export class TelegramBot {
       if (s && (s.pick || this.wants(s.horizon))) this.broadcast(this.outcomeText(s));
     });
     // אסטרטגיה מאושרת (רק אחרי אישור ידני): כניסה ויציאה
+    this.forecaster.on('tpHit', (f: StoredForecast, hits: number) => {
+      if (!(f.pick || this.wants(f.horizon)) || !f.tps) return;
+      const next = f.tps[hits];
+      this.broadcast([`🎯 <b>TP${hits} הושג</b> · ${f.pick ? '⭐ ' : ''}${f.direction} ${H_NAME[f.horizon]}`,
+        hits === 1 ? 'שליש נסגר. הזיזו את הסטופ למחיר הכניסה — מכאן העסקה בלי סיכון.' : 'עוד שליש נסגר. הסטופ נשאר בכניסה.',
+        `היעד הבא TP${hits + 1}: ${this.hub.status().isProxy ? '' : f2(next) + ' · '}${f2(Math.abs(next - f.price))}$ מהכניסה`].join('\n'));
+    });
+    this.research?.on('forwardTp', (st: StrategyRecord, t: ForwardTrade) => {
+      if (st.status !== 'active' || !t.tps || !t.tpHits) return;
+      this.broadcast(`🎯 <b>TP${t.tpHits} הושג</b> · אסטרטגיה מאושרת v${st.version}\n${t.tpHits === 1 ? 'שליש נסגר. הסטופ עובר למחיר הכניסה.' : 'עוד שליש נסגר.'}`);
+    });
     this.research?.on('forwardSignal', (st: StrategyRecord, t: ForwardTrade) => { if (st.status === 'active') this.broadcast(this.activeText(st, t)); });
     this.research?.on('forwardClose', (st: StrategyRecord, t: ForwardTrade) => {
       if (st.status === 'active') this.broadcast(`${t.result === 'tp' ? '✅' : t.result === 'sl' ? '❌' : '⌛'} <b>אסטרטגיה מאושרת v${st.version}</b> · ${t.dir === 1 ? 'LONG' : 'SHORT'}\nתוצאה: <b>${LRI(sgn(t.r ?? 0) + 'R')}</b> (${LRI(sgn(t.pnl ?? 0) + '$')} לאונקייה, אחרי עלויות)`);
@@ -110,8 +121,10 @@ export class TelegramBot {
       '',
       st.isProxy ? `כניסה: במחיר השוק אצל הברוקר` : `כניסה: ${f2(f.entry?.[0])}–${f2(f.entry?.[1])}`,
       `SL: ${st.isProxy ? '' : f2(f.sl) + ' · '}${f2(dSl)}$ ${dir === 1 ? 'מתחת' : 'מעל'} לכניסה`,
-      `TP: ${st.isProxy ? '' : f2(f.tp) + ' · '}${f2(dTp)}$ ${dir === 1 ? 'מעל' : 'מתחת'} לכניסה`,
-      `סיכון/סיכוי: 1:${f2(f.rr)}`,
+      ...(f.tps
+        ? [...f.tps.map((x, i) => `TP${i + 1}: ${st.isProxy ? '' : f2(x) + ' · '}${f2(Math.abs(x - mid))}$ ${dir === 1 ? 'מעל' : 'מתחת'} לכניסה`),
+           `<i>שליש בכל יעד · אחרי TP1 הזיזו את הסטופ למחיר הכניסה</i>`, `סיכון/סיכוי עד TP2: 1:${f2(f.rr)}`]
+        : [`TP: ${st.isProxy ? '' : f2(f.tp) + ' · '}${f2(dTp)}$ ${dir === 1 ? 'מעל' : 'מתחת'} לכניסה`, `סיכון/סיכוי: 1:${f2(f.rr)}`]),
       sup.length ? `שיטות שתמכו: ${sup.join(', ')}` : '',
       `תוקף: ${6} נרות של ${TF_NAME[tf]} (עד ${timeStr(f.createdAt + expirySec(f.horizon), tz)})`,
       f.pick ? (fails.length ? `⚠️ לא עברה את כל המסננים: ${fails.join(', ')}. בטחון נמוך מאיתות רגיל — שקלו סיכון קטן יותר.` : '✓ עברה את כל המסננים.') : '',
@@ -128,7 +141,9 @@ export class TelegramBot {
       `שילוב: ${esc(st.key)}`,
       `כניסה: ${f2(t.entry)}`,
       `SL: ${f2(t.sl)} · ${f2(risk)}$ ${t.dir === 1 ? 'מתחת' : 'מעל'}`,
-      `TP: ${f2(t.tp)} · ${f2(risk * st.def.rr)}$ ${t.dir === 1 ? 'מעל' : 'מתחת'}`,
+      ...(t.tps
+        ? [...t.tps.map((x, i) => `TP${i + 1}: ${f2(x)} · ${f2(Math.abs(x - t.entry))}$ ${t.dir === 1 ? 'מעל' : 'מתחת'}`), '<i>שליש בכל יעד · אחרי TP1 הסטופ עובר לכניסה</i>']
+        : [`TP: ${f2(t.tp)} · ${f2(risk * st.def.rr)}$ ${t.dir === 1 ? 'מעל' : 'מתחת'}`]),
       `בבדיקה על נתונים חדשים: הצלחה ${st.test.winRate == null ? '—' : Math.round(st.test.winRate * 100) + '%'} (${st.test.n} עסקאות), תוחלת ${LRI(sgn(st.test.expectancy) + 'R')}`,
       this.link('#lab'),
     ].filter(Boolean).join('\n');
@@ -138,7 +153,7 @@ export class TelegramBot {
     const o = s.outcome!, pts = pnlPoints(s)!;
     const mins = Math.round((o.exitTime - s.createdAt) / 60);
     return [
-      `${RES[o.result]} · <b>${s.pick ? '⭐ עסקת היום · ' : ''}${s.direction} ${H_NAME[s.horizon]}</b>`,
+      `${o.tpHits ? `✅ TP${o.tpHits}${o.tpHits < 3 ? (Math.abs(o.exitPrice - s.price) < 0.01 ? ' · יתרה נסגרה בכניסה' : ' · יתרה נסגרה בזמן') : ' — כל היעדים'}` : RES[o.result]} · <b>${s.pick ? '⭐ עסקת היום · ' : ''}${s.direction} ${H_NAME[s.horizon]}</b>`,
       `תוצאה: <b>${LRI(sgn(o.pnlR) + 'R')}</b> (${LRI(sgn(pts) + '$')} לאונקייה)`,
       `כניסה ${f2(s.price)} ← יציאה ${f2(o.exitPrice)} · משך ${mins < 60 ? mins + ' דק׳' : (mins / 60).toFixed(1) + ' שע׳'}`,
     ].join('\n');

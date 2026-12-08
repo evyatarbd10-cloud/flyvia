@@ -81,7 +81,10 @@ export interface Forecast {
   quality: number; // 0..100 — התאמה בין האינדיקטורים, לא הסתברות
   entry: [number, number] | null;
   sl: number | null;
+  /** TP2 — היעד הראשי לפי הרמות (נשמר לתאימות) */
   tp: number | null;
+  /** שלושה יעדים: שליש נסגר בכל אחד, אחרי TP1 הסטופ עובר לכניסה. תחזיות ישנות — בלי */
+  tps?: [number, number, number] | null;
   rr: number | null;
   factors: Factor[];
   waitReasons: Msg[];
@@ -92,7 +95,8 @@ export interface Forecast {
 export interface StoredForecast extends Forecast { id: string; /** מקור המחירים בזמן היצירה */ feed?: string; /** עסקת היום — נבחרה כי היו פחות מהמינימום היומי; waitReasons = המסננים שלא עברה */ pick?: boolean; /** צילום מצב קבוע בזמן הכניסה (נתונים, מדדים, מצב שוק, נרות) — לא משתנה */ snapshot?: any }
 /** void = מקור המחירים התחלף לפני שהתחזית הסתיימה — לא נספר בסטטיסטיקה */
 export interface ForecastOutcome { id: string; forecastId: string; result: 'tp' | 'sl' | 'expired' | 'void'; exitPrice: number; exitTime: number; pnlR: number;
-  /** התנועה המקסימלית לטובת העסקה ונגדה ($ ו-R), ואם המחיר הלך קודם נגד */ mfe?: number | null; mae?: number | null; mfeR?: number | null; maeR?: number | null; wentAgainstFirst?: boolean }
+  /** התנועה המקסימלית לטובת העסקה ונגדה ($ ו-R), ואם המחיר הלך קודם נגד */ mfe?: number | null; mae?: number | null; mfeR?: number | null; maeR?: number | null; wentAgainstFirst?: boolean;
+  /** כמה יעדים הושגו (0–3), רק בעסקאות עם שלושה יעדים */ tpHits?: number }
 
 export interface ProviderStatus {
   provider: 'oanda' | 'binance' | 'simulated' | 'twelvedata' | 'hybrid';

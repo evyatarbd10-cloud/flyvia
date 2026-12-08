@@ -84,7 +84,11 @@ function levelsFor(A: Analysis, dir: Dir) {
   const firstRR = first !== undefined ? Math.abs(first - mid) / risk : Infinity;
   const target = obstacles.find(o => Math.abs(o - mid) / risk >= 1.5);
   const tp = target ?? mid + dir * risk * 2;
-  return { entry, sl, tp, rr: Math.abs(tp - mid) / risk, blockedBy: firstRR < 1.3 ? first : undefined };
+  const rr = Math.abs(tp - mid) / risk;
+  // שלושה יעדים: TP1 = 1R (אחריו הסטופ עובר לכניסה), TP2 = היעד לפי הרמות, TP3 = המכשול הבא (לפחות 1R אחרי TP2)
+  const tp3 = obstacles.find(o => Math.abs(o - mid) / risk >= rr + 1) ?? mid + dir * risk * (rr + 1);
+  const tps: [number, number, number] = [mid + dir * risk, tp, tp3];
+  return { entry, sl, tp, tps, rr, blockedBy: firstRR < 1.3 ? first : undefined };
 }
 
 function scored(A: Analysis, H: Analysis) {
@@ -119,7 +123,7 @@ export function makePick(h: Horizon, A: Analysis, H: Analysis, now = Math.floor(
     f: {
       horizon: h, tf: A.tf, htf: H.tf, time: A.time, createdAt: now, price: A.price, score: r2(score), quality, factors: fs,
       direction: dir === 1 ? 'LONG' : 'SHORT',
-      entry: [r2(L.entry[0]), r2(L.entry[1])], sl: r2(L.sl), tp: r2(L.tp), rr: r2(L.rr),
+      entry: [r2(L.entry[0]), r2(L.entry[1])], sl: r2(L.sl), tp: r2(L.tp), tps: L.tps.map(r2) as [number, number, number], rr: r2(L.rr),
       waitReasons: fails, alternative: null,
       invalidation: [{ key: 'inv.close', p: { lvl: r2(L.sl), tf: A.tf } }, { key: 'inv.time', p: { bars: 6, tf: A.tf } }],
     },
@@ -150,7 +154,7 @@ export function makeForecast(h: Horizon, A: Analysis, H: Analysis, now = Math.fl
         ...base,
         direction: dir === 1 ? 'LONG' : 'SHORT',
         entry: [r2(L.entry[0]), r2(L.entry[1])],
-        sl: r2(L.sl), tp: r2(L.tp), rr: r2(L.rr),
+        sl: r2(L.sl), tp: r2(L.tp), tps: L.tps.map(r2) as [number, number, number], rr: r2(L.rr),
         waitReasons: [],
         alternative: { key: dir === 1 ? 'alt.long' : 'alt.short', p: { lvl: r2(L.sl), to: nextOpp !== undefined ? r2(nextOpp) : '—' } },
         invalidation: [

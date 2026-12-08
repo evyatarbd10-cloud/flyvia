@@ -69,7 +69,7 @@ export function LabPage() {
               </tr></thead>
               <tbody className="num">{rows.map(s => (
                 <tr key={s.id} onClick={() => setSel(sel === s.id ? null : s.id)} className={cx('cursor-pointer border-b border-ink-800 hover:bg-ink-800/40', sel === s.id && 'bg-ink-800/60')}>
-                  <td className="py-2"><b className="text-gold-300">{s.score}</b></td><td>{s.version}</td><td className="font-sans"><ComboLabel k={s.key} /></td><td className="text-center">{s.def.tf}</td><td className="font-sans"><StatusBadge s={s.status} /></td>
+                  <td className="py-2"><b className="text-gold-300">{s.score}</b></td><td>{s.version}</td><td className="font-sans"><ComboLabel k={s.key} /></td><td className="text-center">{s.def.tf}{s.def.scale && <span className="ms-1 rounded bg-gold-500/10 px-1 text-[10px] text-gold-300">3TP</span>}</td><td className="font-sans"><StatusBadge s={s.status} /></td>
                   <td className="text-end">{s.test.n}<span className="text-ink-500">/{s.all.n}</span></td>
                   <td className={cx('text-end', (s.test.winRate ?? 0) >= 0.7 ? 'text-bull' : '')}>{pct(s.test.winRate)}</td>
                   <td className="text-end text-bull">{sgn(s.test.avgWinR)}</td><td className="text-end text-bear">{sgn(s.test.avgLossR)}</td>
@@ -111,7 +111,7 @@ function StrategyDetail({ id, adminConfigured, onChanged }: { id: string; adminC
   const kinds = ['trend', 'vol', 'session', 'event'] as const;
   return (
     <Card title={<span className="flex flex-wrap items-center gap-2">v{s.version} · <ComboLabel k={s.key} /> · {s.def.tf}</span>} right={<StatusBadge s={s.status} />}>
-      <p className="mb-3 text-xs text-ink-400">{t('lab.defLine', { sl: s.def.slAtr, rr: s.def.rr, w: s.def.window, mb: s.def.maxBars, o: s.def.ordered ? t('lab.ordered') : t('lab.unordered') })} · {t('lab.created')} <span className="num">{fmtTime(s.createdAt, lang, true)}</span>{s.reason && <> · {tm(s.reason)}</>}</p>
+      <p className="mb-3 text-xs text-ink-400">{t(s.def.scale ? 'lab.defLine3' : 'lab.defLine', { sl: s.def.slAtr, rr: s.def.rr, r1: fmt(s.def.rr / 3, 1), r2: fmt(s.def.rr * 2 / 3, 1), w: s.def.window, mb: s.def.maxBars, o: s.def.ordered ? t('lab.ordered') : t('lab.unordered') })} · {t('lab.created')} <span className="num">{fmtTime(s.createdAt, lang, true)}</span>{s.reason && <> · {tm(s.reason)}</>}</p>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <div>

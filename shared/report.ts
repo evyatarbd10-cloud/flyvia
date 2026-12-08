@@ -5,7 +5,7 @@ import { HORIZONS } from './types';
 
 export interface Signal {
   id: string; horizon: Horizon; direction: 'LONG' | 'SHORT'; createdAt: number; price: number;
-  sl: number; tp: number; rr: number | null; quality: number; factors: Factor[];
+  sl: number; tp: number; tps?: [number, number, number] | null; rr: number | null; quality: number; factors: Factor[];
   outcome: ForecastOutcome | null;
   /** עסקת היום (מאולצת) — נמדדת בנפרד; waitReasons = המסננים שלא עברה */
   pick?: boolean; waitReasons?: Msg[];
@@ -34,13 +34,14 @@ export function independentSignals(history: StoredForecast[], outcomes: (id: str
     const lane = f.pick ? 'pick:' + f.id : f.horizon; // עסקת היום — תמיד נספרת (לכל היותר כמה ביום), ולא חוסמת איתותים רגילים
     if (f.createdAt < (busyUntil[lane] ?? 0)) continue; // האיתות הקודם במסלול הזה עוד פתוח
     busyUntil[lane] = o ? o.exitTime : Infinity;
-    out.push({ id: f.id, horizon: f.horizon, direction: f.direction, createdAt: f.createdAt, price: f.price, sl: f.sl, tp: f.tp, rr: f.rr, quality: f.quality, factors: f.factors, outcome: o, ...(f.pick ? { pick: true, waitReasons: f.waitReasons } : {}) });
+    out.push({ id: f.id, horizon: f.horizon, direction: f.direction, createdAt: f.createdAt, price: f.price, sl: f.sl, tp: f.tp, ...(f.tps ? { tps: f.tps } : {}), rr: f.rr, quality: f.quality, factors: f.factors, outcome: o, ...(f.pick ? { pick: true, waitReasons: f.waitReasons } : {}) });
   }
   return out;
 }
 
 /** רווח/הפסד בדולרים לאונקייה (תנועת מחיר), בלי מרווח ועמלות */
-export const pnlPoints = (s: Signal) => s.outcome ? (s.outcome.exitPrice - s.price) * (s.direction === 'LONG' ? 1 : -1) : null;
+/** רווח בדולרים לאונקייה. בעסקה עם שלושה יעדים — הרווח המשוקלל של כל החלקים (pnlR × סיכון) */
+export const pnlPoints = (s: Signal) => !s.outcome ? null : s.outcome.tpHits != null ? s.outcome.pnlR * Math.abs(s.price - s.sl) : (s.outcome.exitPrice - s.price) * (s.direction === 'LONG' ? 1 : -1);
 
 interface Agg { n: number; wins: number; losses: number; expired: number; r: number; pts: number }
 const agg = (xs: Signal[]): Agg & { winRate: number | null } => {

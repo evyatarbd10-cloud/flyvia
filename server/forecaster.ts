@@ -1,5 +1,6 @@
 /* Forecaster — מייצר תחזיות לכל טווח, שומר כל תחזית חדשה (append-only) ובודק בפועל אם הגיעה ליעד או לסטופ.
    כך נמדדת איכות המערכת על נתונים אמיתיים ולא על הנחות. */
+import { scaleExpire, scalePnl, scaleStart, scaleStep } from '../shared/scaleout';
 import { EventEmitter } from 'node:events';
 import { blockedForecast, expirySec, HORIZON_TF, makeForecast, makePick } from '../shared/forecast';
 import { config } from './config';
@@ -106,9 +107,15 @@ export class Forecaster extends EventEmitter {
   }
 
   /** בדיקת תוצאה: לפי נרות דקה שאחרי יצירת התחזית. אם יעד וסטופ באותו נר — נספר כסטופ (שמרני) */
+  private tpSeen = new Map<string, number>();
+  private tpReady = false;
   private evaluate() {
     const m1 = this.hub.candles['1m'];
     if (!m1?.length) return;
+    try { this.evaluateAll(m1); } finally { this.tpReady = true; }
+  }
+
+  private evaluateAll(m1: NonNullable<typeof this.hub.candles['1m']>) {
     const now = Date.now() / 1000;
     const feed = this.hub.status().feed;
     for (const f of this.history) {
@@ -119,6 +126,33 @@ export class Forecaster extends EventEmitter {
       const risk = Math.abs(entry - f.sl);
       const after = m1.filter(k => k.time >= f.createdAt - (f.createdAt % 60) + 60);
       let result: ForecastOutcome['result'] | null = null, exitPrice = 0, exitTime = 0;
+      if (f.tps) {
+        // שלושה יעדים: שליש בכל יעד, סטופ לכניסה אחרי TP1. pnlR = הרווח המשוקלל של כל החלקים
+        const S = scaleStart(dir, entry, f.sl, f.tps);
+        const exp = f.createdAt + expirySec(f.horizon);
+        for (const k of after) {
+          if (k.time >= exp) break;
+          scaleStep(S, k.high, k.low);
+          if (S.done) { exitTime = k.time; break; }
+        }
+        if (!S.done && now >= exp && after.length) {
+          const k = [...after].reverse().find(x => x.time < exp) || after[after.length - 1];
+          scaleExpire(S, k.close); exitTime = exp;
+        }
+        // התראה על יעד ביניים (TP1/TP2) — כדי להזיז סטופ לכניסה. אחרי הפעלה מחדש: לא שולחים שוב יעדים ישנים
+        if (!S.done && S.hits > (this.tpSeen.get(f.id) ?? 0)) {
+          this.tpSeen.set(f.id, S.hits);
+          if (this.tpReady) this.emit('tpHit', f, S.hits);
+        }
+        if (!S.done) continue;
+        this.tpSeen.delete(f.id);
+        // הצלחה = לפחות TP1 הושג (הרווח ממומש והסטופ בכניסה); סטופ לפני TP1 = הפסד; פקיעה בלי יעד = פקעה
+        result = S.hits >= 1 ? 'tp' : S.closedBy === 'sl' ? 'sl' : 'expired';
+        const ex = excursion(m1, f, exitTime);
+        this.record({ id: newId(), forecastId: f.id, result, exitPrice: Math.round(S.exit! * 100) / 100, exitTime, pnlR: Math.round((scalePnl(S) / risk) * 100) / 100, tpHits: S.hits,
+          mfe: ex.mfe, mae: ex.mae, mfeR: ex.mfeR, maeR: ex.maeR, ...(ex.wentAgainstFirst != null ? { wentAgainstFirst: ex.wentAgainstFirst } : {}) });
+        continue;
+      }
       for (const k of after) {
         const hitSL = dir === 1 ? k.low <= f.sl : k.high >= f.sl;
         const hitTP = dir === 1 ? k.high >= f.tp : k.low <= f.tp;

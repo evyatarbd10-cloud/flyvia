@@ -12,12 +12,14 @@ import type { ChangeLogEntry, Check, ForwardTrade, Hypothesis, Lesson, RegimeRow
 import { config } from '../config';
 import { newId, store, type Table } from '../store';
 import type { MarketHub } from '../market';
+import { scaleExpire, scaleStart, scaleStep, type ScaleState } from '../../shared/scaleout';
 import { loadHistory, type ResearchTf } from './history';
 
 const TFS: ResearchTf[] = ['15m', '1h'];
 const TF_SEC: Record<ResearchTf, number> = { '15m': 900, '1h': 3600 };
-/** תבניות יציאה. יחס סיכון/סיכוי לא יורד מתחת ל-1: לא "מנפחים" אחוז הצלחה ביעד קטן וסטופ גדול */
-const EXITS = [{ slAtr: 1.5, rr: 1 }, { slAtr: 1.5, rr: 1.5 }, { slAtr: 1.5, rr: 2 }];
+/** תבניות יציאה. יחס סיכון/סיכוי לא יורד מתחת ל-1: לא "מנפחים" אחוז הצלחה ביעד קטן וסטופ גדול.
+   scale = שלושה יעדים (1R/2R/3R, שליש בכל יעד, סטופ לכניסה אחרי TP1) — נבדק לצד יעד יחיד, עם אותה הגדרת הצלחה */
+const EXITS = [{ slAtr: 1.5, rr: 1, scale: false }, { slAtr: 1.5, rr: 1.5, scale: false }, { slAtr: 1.5, rr: 2, scale: false }, { slAtr: 1.5, rr: 3, scale: true }];
 const MAX_BARS: Record<ResearchTf, number> = { '15m': 32, '1h': 24 };
 const WINDOW = 6;
 const yieldLoop = () => new Promise(r => setImmediate(r));
@@ -96,6 +98,11 @@ export class ResearchEngine extends EventEmitter {
         this.open.set(t.strategyId, { ...t, bars: 0 });
         break;
       }
+      case 'forward_tp': {
+        const o = this.open.get(p.strategyId);
+        if (o) Object.assign(o, { tpHits: p.tpHits, stop: p.stop, realized: p.realized });
+        break;
+      }
       case 'forward_close': {
         const t = p.trade as ForwardTrade;
         this.open.delete(t.strategyId);
@@ -146,7 +153,7 @@ export class ResearchEngine extends EventEmitter {
         for (const tf of TFS) {
           const D = this.data[tf]!;
           for (const ex of EXITS) {
-            const def: StrategyDef = { ...combo, tf, slAtr: ex.slAtr, rr: ex.rr, window: WINDOW, maxBars: MAX_BARS[tf] };
+            const def: StrategyDef = { ...combo, tf, slAtr: ex.slAtr, rr: ex.rr, ...(ex.scale ? { scale: true } : {}), window: WINDOW, maxBars: MAX_BARS[tf] };
             const m = metrics(backtest(D.F, def, costs, D.F.warm, D.split[0]));
             backtests++;
             variants.push({ def, m, tf });
@@ -327,6 +334,13 @@ export class ResearchEngine extends EventEmitter {
         if (!(risk > 0)) continue;
         const sl = entry - dir * risk, tp = entry + dir * risk * def.rr;
         let exit = F.close[Math.min(to - 1, i + def.maxBars)];
+        if (def.scale) {
+          const S = scaleStart(dir, entry, sl, [entry + dir * risk * def.rr / 3, entry + dir * risk * def.rr * 2 / 3, tp]);
+          for (let j = e; j <= i + def.maxBars && j < to && !S.done; j++) scaleStep(S, F.high[j], F.low[j]);
+          scaleExpire(S, exit);
+          out.push((S.realized - cost) / risk);
+          continue;
+        }
         for (let j = e; j <= i + def.maxBars && j < to; j++) {
           if (dir === 1 ? F.low[j] <= sl : F.high[j] >= sl) { exit = sl; break; }
           if (dir === 1 ? F.high[j] >= tp : F.low[j] <= tp) { exit = tp; break; }
@@ -462,7 +476,9 @@ export class ResearchEngine extends EventEmitter {
         this.pending.delete(s.id);
         const a = F.atr[i - 1], entry = F.open[i], risk = s.def.slAtr * a;
         if (risk > 0) {
-          const t: ForwardTrade = { strategyId: s.id, dir: pend.dir, signalTime: pend.signalTime, entryTime: F.time[i], exitTime: null, entry, exit: null, sl: entry - pend.dir * risk, tp: entry + pend.dir * risk * s.def.rr, result: null, pnl: null, r: null };
+          const d = pend.dir, tp = entry + d * risk * s.def.rr;
+          const t: ForwardTrade = { strategyId: s.id, dir: d, signalTime: pend.signalTime, entryTime: F.time[i], exitTime: null, entry, exit: null, sl: entry - d * risk, tp, result: null, pnl: null, r: null,
+            ...(s.def.scale ? { tps: [entry + d * risk * s.def.rr / 3, entry + d * risk * s.def.rr * 2 / 3, tp] as [number, number, number], tpHits: 0, stop: entry - d * risk, realized: 0 } : {}) };
           this.persist({ type: 'forward_open', trade: t });
           this.emit('forwardSignal', s, t);
         }
@@ -471,11 +487,26 @@ export class ResearchEngine extends EventEmitter {
       const o = this.open.get(s.id);
       if (o) {
         o.bars++;
-        const hitSl = o.dir === 1 ? F.low[i] <= o.sl : F.high[i] >= o.sl, hitTp = o.dir === 1 ? F.high[i] >= o.tp : F.low[i] <= o.tp;
-        const result = hitSl ? 'sl' : hitTp ? 'tp' : o.bars >= s.def.maxBars ? 'timeout' : null;
+        let result: ForwardTrade['result'] = null, exit = F.close[i], gross = 0;
+        if (o.tps) {
+          // שלושה יעדים: ההתקדמות (יעדים שהושגו, סטופ, רווח ממומש) נשמרת כאירוע כדי לשרוד הפעלה מחדש
+          const S: ScaleState = { dir: o.dir, entry: o.entry, tps: o.tps, stop: o.stop ?? o.sl, hits: o.tpHits ?? 0, realized: o.realized ?? 0, done: false, exit: null, closedBy: null };
+          const got = scaleStep(S, F.high[i], F.low[i]);
+          if (!S.done && o.bars >= s.def.maxBars) scaleExpire(S, F.close[i]);
+          if (S.done) { result = S.closedBy === 'tp' ? 'tp' : S.closedBy === 'sl' ? 'sl' : 'timeout'; exit = S.exit!; gross = S.realized; o.tpHits = S.hits; }
+          else if (got) {
+            Object.assign(o, { tpHits: S.hits, stop: S.stop, realized: S.realized });
+            this.persist({ type: 'forward_tp', strategyId: s.id, tpHits: S.hits, stop: S.stop, realized: S.realized });
+            this.emit('forwardTp', s, o);
+          }
+        } else {
+          const hitSl = o.dir === 1 ? F.low[i] <= o.sl : F.high[i] >= o.sl, hitTp = o.dir === 1 ? F.high[i] >= o.tp : F.low[i] <= o.tp;
+          result = hitSl ? 'sl' : hitTp ? 'tp' : o.bars >= s.def.maxBars ? 'timeout' : null;
+          exit = result === 'sl' ? o.sl : result === 'tp' ? o.tp : F.close[i];
+          gross = (exit - o.entry) * o.dir;
+        }
         if (result) {
-          const exit = result === 'sl' ? o.sl : result === 'tp' ? o.tp : F.close[i];
-          const pnl = (exit - o.entry) * o.dir - costPerTrade(config.research.costs);
+          const pnl = gross - costPerTrade(config.research.costs);
           const { bars, ...rest } = o;
           const t: ForwardTrade = { ...rest, exitTime: F.time[i], exit, result, pnl: r3(pnl), r: r3(pnl / Math.abs(o.entry - o.sl)) };
           this.persist({ type: 'forward_close', trade: t }).then(() => this.checkForward(s));

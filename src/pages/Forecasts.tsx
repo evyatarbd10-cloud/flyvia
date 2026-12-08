@@ -1,3 +1,4 @@
+import { TpLadder } from '../components/TpLadder';
 import type { Forecast, Horizon } from '../../shared/types';
 import { HORIZONS } from '../../shared/types';
 import type { Signal } from '../../shared/report';
@@ -35,19 +36,20 @@ function ForecastCard({ f, onTrade, proxy }: { f: Forecast; onTrade: (f: Forecas
   return (
     <Card title={<span className="flex items-center gap-2">{t('h.' + f.horizon)} <span className="text-[11px] font-normal text-ink-400">{t('fc.basedOn', { tf: f.tf, htf: f.htf })}</span></span>} right={<DirBadge dir={f.direction} size="lg" />}>
       {f.direction !== 'WAIT' && (
-        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className={cx('mb-3 grid grid-cols-2 gap-2', f.tps ? 'sm:grid-cols-3' : 'sm:grid-cols-4')}>
           <div className="rounded-xl bg-ink-800/70 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.entry')}</div>
             {proxy ? <div className="text-sm font-semibold">{t('fc.atMarket')}</div> : <div className="num font-semibold">{fmt(f.entry![0])}–{fmt(f.entry![1])}</div>}
             {proxy && <div className="num text-[10px] text-ink-500 line-through decoration-ink-600">{fmt(f.entry![0])}–{fmt(f.entry![1])}</div>}</div>
           <div className="rounded-xl bg-bear/10 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.sl')}</div>
             <div className={cx('font-semibold text-bear', proxy ? 'text-sm' : 'num')}>{proxy ? t(below ? 'fc.distBelow' : 'fc.distAbove', { d: fmt(dSl) }) : fmt(f.sl)}</div>
             <div className="text-[10px] text-ink-400">{proxy ? <span className="num line-through decoration-ink-600">{fmt(f.sl)}</span> : t(below ? 'fc.distBelow' : 'fc.distAbove', { d: fmt(dSl) })}</div></div>
-          <div className="rounded-xl bg-bull/10 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.tp')}</div>
+          {!f.tps && <div className="rounded-xl bg-bull/10 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.tp')}</div>
             <div className={cx('font-semibold text-bull', proxy ? 'text-sm' : 'num')}>{proxy ? t(below ? 'fc.distAbove' : 'fc.distBelow', { d: fmt(dTp) }) : fmt(f.tp)}</div>
-            <div className="text-[10px] text-ink-400">{proxy ? <span className="num line-through decoration-ink-600">{fmt(f.tp)}</span> : t(below ? 'fc.distAbove' : 'fc.distBelow', { d: fmt(dTp) })}</div></div>
-          <div className="rounded-xl bg-ink-800/70 p-2.5"><div className="text-[11px] text-ink-400">{t('fc.rr')}</div><div className="num font-semibold">1 : {fmt(f.rr, 2)}</div></div>
+            <div className="text-[10px] text-ink-400">{proxy ? <span className="num line-through decoration-ink-600">{fmt(f.tp)}</span> : t(below ? 'fc.distAbove' : 'fc.distBelow', { d: fmt(dTp) })}</div></div>}
+          <div className="rounded-xl bg-ink-800/70 p-2.5"><div className="text-[11px] text-ink-400">{t(f.tps ? 'tp3.rr' : 'fc.rr')}</div><div className="num font-semibold">1 : {fmt(f.rr, 2)}</div></div>
         </div>
       )}
+      {f.direction !== 'WAIT' && f.tps && <div className="mb-3"><TpLadder tps={f.tps} base={(f.entry![0] + f.entry![1]) / 2} long={below} proxy={proxy} /></div>}
       {f.direction !== 'WAIT' && proxy && <p className="mb-3 rounded-lg border border-gold-500/30 bg-gold-500/10 px-3 py-2 text-xs text-gold-200">{t('fc.proxyNote')}</p>}
 
       {f.factors.length > 0 && (
@@ -118,8 +120,10 @@ function PickCard({ s, proxy }: { s: Signal; proxy: boolean }) {
       <div className="mb-3 grid grid-cols-3 gap-2">
         <div className="rounded-xl bg-ink-800/70 p-2.5"><div className="text-[11px] text-ink-400">{t('demo.entry')}</div><div className="num font-semibold">{proxy ? t('fc.atMarket') : fmt(s.price)}</div></div>
         <div className="rounded-xl bg-bear/10 p-2.5"><div className="text-[11px] text-ink-400">SL</div><div className="num font-semibold text-bear">{proxy ? '' : fmt(s.sl)}</div><div className="text-[10px] text-ink-400">{t(below ? 'fc.distBelow' : 'fc.distAbove', { d: fmt(dSl) })}</div></div>
-        <div className="rounded-xl bg-bull/10 p-2.5"><div className="text-[11px] text-ink-400">TP</div><div className="num font-semibold text-bull">{proxy ? '' : fmt(s.tp)}</div><div className="text-[10px] text-ink-400">{t(below ? 'fc.distAbove' : 'fc.distBelow', { d: fmt(dTp) })}</div></div>
+        {s.tps ? <div className="rounded-xl bg-ink-800/70 p-2.5"><div className="text-[11px] text-ink-400">{t('tp3.rr')}</div><div className="num font-semibold">1 : {fmt(s.rr, 2)}</div></div>
+          : <div className="rounded-xl bg-bull/10 p-2.5"><div className="text-[11px] text-ink-400">TP</div><div className="num font-semibold text-bull">{proxy ? '' : fmt(s.tp)}</div><div className="text-[10px] text-ink-400">{t(below ? 'fc.distAbove' : 'fc.distBelow', { d: fmt(dTp) })}</div></div>}
       </div>
+      {s.tps && <div className="mb-3"><TpLadder tps={s.tps} base={s.price} long={below} proxy={proxy} hits={s.outcome?.tpHits} /></div>}
       {s.waitReasons?.length
         ? <div className="rounded-lg border border-gold-500/30 bg-gold-500/10 px-3 py-2 text-xs text-gold-100"><b>{t('pick.failed')}:</b><ul className="mt-1 space-y-0.5">{s.waitReasons.map((w, i) => <li key={i}>• {tm(w)}</li>)}</ul><p className="mt-1 text-gold-200/80">{t('pick.risk')}</p></div>
         : <p className="text-xs text-bull">{t('pick.allPassed')}</p>}
@@ -177,8 +181,8 @@ export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
                 {hist.items.map(f => (
                   <tr key={f.id} className="cursor-pointer border-b border-ink-800 hover:bg-ink-800/40" onClick={() => setOpen(f.id)}>
                     <td className="py-2">{fmtTime(f.createdAt, lang, true)}</td><td className="font-sans">{f.pick && '⭐ '}{t('h.' + f.horizon)}</td><td><DirBadge dir={f.direction} /></td>
-                    <td className="text-end">{fmt(f.price)}</td><td className="text-end text-bear">{fmt(f.sl)}</td><td className="text-end text-bull">{fmt(f.tp)}</td><td className="text-end">{f.quality}</td>
-                    <td className="text-end font-sans">{f.outcome ? <span className={f.outcome.pnlR > 0 ? 'text-bull' : 'text-bear'}>{t('fc.res.' + f.outcome.result)} <span className="num">({f.outcome.pnlR > 0 ? '+' : ''}{fmt(f.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
+                    <td className="text-end">{fmt(f.price)}</td><td className="text-end text-bear">{fmt(f.sl)}</td><td className="text-end text-bull">{f.tps ? <span className="text-xs">{f.tps.map(x => fmt(x)).join(' / ')}</span> : fmt(f.tp)}</td><td className="text-end">{f.quality}</td>
+                    <td className="text-end font-sans">{f.outcome ? <span className={f.outcome.pnlR > 0 ? 'text-bull' : 'text-bear'}>{f.outcome.tpHits ? t('tp3.hits', { n: f.outcome.tpHits }) : t('fc.res.' + f.outcome.result)} <span className="num">({f.outcome.pnlR > 0 ? '+' : ''}{fmt(f.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
                   </tr>
                 ))}
               </tbody>
