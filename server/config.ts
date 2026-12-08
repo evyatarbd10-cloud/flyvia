@@ -28,6 +28,8 @@ export const config = {
   dailyPickTz: env('DAILY_PICKS_TZ') || env('TELEGRAM_TZ') || 'Asia/Jerusalem',
   newsKey: env('NEWS_API_KEY'),
   /** מפתח מנהל לאישור אסטרטגיות (האתר ציבורי — בלי מפתח אי אפשר לאשר). מוגדר ב-Railway בלבד */
+  /** קידום סטופ: כל TRAIL_PIPS פיפס לטובה הסטופ מתקדם באותו מרחק (1 פיפ = PIP_SIZE דולר; בזהב 0.1). 0 = כבוי. חל רק על עסקאות חדשות */
+  trail: { pips: num('TRAIL_PIPS', 30), pip: num('PIP_SIZE', 0.1) },
   adminToken: env('ADMIN_TOKEN'),
   research: {
     enabled: (env('RESEARCH_ENABLED') || 'on').toLowerCase() !== 'off',

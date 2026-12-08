@@ -490,7 +490,7 @@ export class ResearchEngine extends EventEmitter {
         let result: ForwardTrade['result'] = null, exit = F.close[i], gross = 0;
         if (o.tps) {
           // שלושה יעדים: ההתקדמות (יעדים שהושגו, סטופ, רווח ממומש) נשמרת כאירוע כדי לשרוד הפעלה מחדש
-          const S: ScaleState = { dir: o.dir, entry: o.entry, tps: o.tps, stop: o.stop ?? o.sl, hits: o.tpHits ?? 0, realized: o.realized ?? 0, done: false, exit: null, closedBy: null };
+          const S: ScaleState = { dir: o.dir, entry: o.entry, tps: o.tps, stop: o.stop ?? o.sl, hits: o.tpHits ?? 0, realized: o.realized ?? 0, done: false, exit: null, closedBy: null, trail: 0, steps: 0 };
           const got = scaleStep(S, F.high[i], F.low[i]);
           if (!S.done && o.bars >= s.def.maxBars) scaleExpire(S, F.close[i]);
           if (S.done) { result = S.closedBy === 'tp' ? 'tp' : S.closedBy === 'sl' ? 'sl' : 'timeout'; exit = S.exit!; gross = S.realized; o.tpHits = S.hits; }

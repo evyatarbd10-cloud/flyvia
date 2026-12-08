@@ -85,6 +85,8 @@ export interface Forecast {
   tp: number | null;
   /** שלושה יעדים: שליש נסגר בכל אחד, אחרי TP1 הסטופ עובר לכניסה. תחזיות ישנות — בלי */
   tps?: [number, number, number] | null;
+  /** קידום סטופ בדולרים (נקבע ביצירה ולא משתנה): כל צעד כזה לטובה — הסטופ מתקדם צעד. בלי = אין */
+  trailStep?: number;
   rr: number | null;
   factors: Factor[];
   waitReasons: Msg[];
@@ -96,7 +98,8 @@ export interface StoredForecast extends Forecast { id: string; /** מקור המ
 /** void = מקור המחירים התחלף לפני שהתחזית הסתיימה — לא נספר בסטטיסטיקה */
 export interface ForecastOutcome { id: string; forecastId: string; result: 'tp' | 'sl' | 'expired' | 'void'; exitPrice: number; exitTime: number; pnlR: number;
   /** התנועה המקסימלית לטובת העסקה ונגדה ($ ו-R), ואם המחיר הלך קודם נגד */ mfe?: number | null; mae?: number | null; mfeR?: number | null; maeR?: number | null; wentAgainstFirst?: boolean;
-  /** כמה יעדים הושגו (0–3), רק בעסקאות עם שלושה יעדים */ tpHits?: number }
+  /** כמה יעדים הושגו (0–3), רק בעסקאות עם שלושה יעדים */ tpHits?: number;
+  /** כמה שלבי קידום סטופ הושגו */ steps?: number }
 
 export interface ProviderStatus {
   provider: 'oanda' | 'binance' | 'simulated' | 'twelvedata' | 'hybrid';

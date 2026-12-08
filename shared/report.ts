@@ -46,14 +46,14 @@ export const pnlPoints = (s: Signal) => !s.outcome ? null : s.outcome.tpHits != 
 /** כל עסקה היא רווח או הפסד. עסקאות ישנות שנסגרו בזמן (לפני שבוטלה הפקיעה) — לפי הסימן של התוצאה, בלי לשנות את הנתונים שנשמרו */
 export const isWin = (o: ForecastOutcome) => o.result === 'tp' || (o.result === 'expired' && o.pnlR > 0);
 
-/** פילוח לפי יעדים — רק לעסקאות עם שלושה יעדים: סטופ לפני TP1 / TP1 בלבד / TP2 / TP3 */
-export interface Ladder { n: number; sl: number; tp1: number; tp2: number; tp3: number; r: number }
+/** פילוח לפי יעדים — רק לעסקאות עם שלושה יעדים: סטופ לפני TP1 / סטופ מקודם ברווח לפני TP1 / TP1 בלבד / TP2 / TP3 */
+export interface Ladder { n: number; sl: number; trail: number; tp1: number; tp2: number; tp3: number; r: number }
 export function ladderOf(os: (ForecastOutcome | null | undefined)[]): Ladder {
-  const L: Ladder = { n: 0, sl: 0, tp1: 0, tp2: 0, tp3: 0, r: 0 };
+  const L: Ladder = { n: 0, sl: 0, trail: 0, tp1: 0, tp2: 0, tp3: 0, r: 0 };
   for (const o of os) {
     if (!o || o.tpHits == null || o.result === 'void') continue;
     L.n++; L.r += o.pnlR;
-    if (o.tpHits === 0) L.sl++; else if (o.tpHits === 1) L.tp1++; else if (o.tpHits === 2) L.tp2++; else L.tp3++;
+    if (o.tpHits === 0) { if (o.pnlR > 0) L.trail++; else L.sl++; } else if (o.tpHits === 1) L.tp1++; else if (o.tpHits === 2) L.tp2++; else L.tp3++;
   }
   L.r = round(L.r);
   return L;

@@ -65,10 +65,10 @@ export class Forecaster extends EventEmitter {
     }).filter(Boolean) as { f: Forecast; rank: number }[];
     if (!cands.length) return;
     const best = cands.sort((a, b) => b.rank - a.rank)[0].f;
-    const stored: StoredForecast = { ...best, id: newId(), feed, pick: true };
+    const stored: StoredForecast = { ...best, id: newId(), feed, pick: true, ...trailOf(best) };
     try { stored.snapshot = buildSnapshot(this.hub, stored); } catch (e: any) { console.error('snapshot', e.message); }
     this.history.push(stored);
-    store.append('forecasts', { id: stored.id, created_at: new Date(best.createdAt * 1000).toISOString(), payload: { ...best, feed, pick: true, snapshot: stored.snapshot } })
+    store.append('forecasts', { id: stored.id, created_at: new Date(best.createdAt * 1000).toISOString(), payload: { ...best, feed, pick: true, ...trailOf(best), snapshot: stored.snapshot } })
       .catch(e => console.error('store pick', e.message));
     this.emit('signal', stored);
     this.emit('forecasts', this.current);
@@ -94,12 +94,12 @@ export class Forecaster extends EventEmitter {
       // שומרים רק תחזיות שנוצרו מנתונים חיים, ורק כשהתוכן השתנה
       if (st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h]) {
         this.lastSig[h] = sig(f);
-        const stored: StoredForecast = { ...f, id: newId(), feed: st.feed };
+        const stored: StoredForecast = { ...f, id: newId(), feed: st.feed, ...trailOf(f) };
         // צילום מצב מלא רק לעסקאות (לא ל-WAIT) — נשמר פעם אחת ולא מחושב מחדש
         if (f.direction !== 'WAIT') { try { stored.snapshot = buildSnapshot(this.hub, stored); } catch (e: any) { console.error('snapshot', e.message); } }
         this.history.push(stored);
         if (f.direction !== 'WAIT' && this.signals().some(s => s.id === stored.id)) this.emit('signal', stored);
-        store.append('forecasts', { id: stored.id, created_at: new Date(f.createdAt * 1000).toISOString(), payload: { ...f, feed: st.feed, ...(stored.snapshot ? { snapshot: stored.snapshot } : {}) } })
+        store.append('forecasts', { id: stored.id, created_at: new Date(f.createdAt * 1000).toISOString(), payload: { ...f, feed: st.feed, ...trailOf(f), ...(stored.snapshot ? { snapshot: stored.snapshot } : {}) } })
           .catch(e => console.error('store forecast', e.message));
       }
     }
@@ -108,6 +108,7 @@ export class Forecaster extends EventEmitter {
 
   /** בדיקת תוצאה: לפי נרות דקה שאחרי יצירת התחזית. אם יעד וסטופ באותו נר — נספר כסטופ (שמרני) */
   private tpSeen = new Map<string, number>();
+  private stepSeen = new Map<string, number>();
   private tpReady = false;
   private evaluate() {
     const m1 = this.hub.candles['1m'];
@@ -146,7 +147,7 @@ export class Forecaster extends EventEmitter {
       let result: ForecastOutcome['result'] | null = null, exitPrice = 0, exitTime = 0;
       if (f.tps) {
         // שלושה יעדים: שליש בכל יעד, סטופ לכניסה אחרי TP1. pnlR = הרווח המשוקלל של כל החלקים
-        const S = scaleStart(dir, entry, f.sl, f.tps);
+        const S = scaleStart(dir, entry, f.sl, f.tps, f.trailStep ?? 0);
         for (const k of after) {
           scaleStep(S, k.high, k.low);
           if (S.done) { exitTime = k.time; break; }
@@ -154,14 +155,20 @@ export class Forecaster extends EventEmitter {
         // התראה על יעד ביניים (TP1/TP2) — כדי להזיז סטופ לכניסה. אחרי הפעלה מחדש: לא שולחים שוב יעדים ישנים
         if (!S.done && S.hits > (this.tpSeen.get(f.id) ?? 0)) {
           this.tpSeen.set(f.id, S.hits);
-          if (this.tpReady) this.emit('tpHit', f, S.hits);
+          if (this.tpReady) this.emit('tpHit', f, S.hits, S.stop);
+        }
+        // קידום סטופ: הודעה בכל שלב (כל 30 פיפס לטובה)
+        if (!S.done && S.steps > (this.stepSeen.get(f.id) ?? 0)) {
+          this.stepSeen.set(f.id, S.steps);
+          if (this.tpReady) this.emit('trail', f, S.steps, S.stop, S.hits);
         }
         if (!S.done) continue;
-        this.tpSeen.delete(f.id);
+        this.tpSeen.delete(f.id); this.stepSeen.delete(f.id);
         // רווח = לפחות TP1 הושג (שליש ממומש והסטופ בכניסה); הפסד = סטופ לפני TP1
-        result = S.hits >= 1 ? 'tp' : 'sl';
+        // רווח/הפסד לפי התוצאה בפועל: TP1 ומעלה, או סטופ מקודם שנסגר ברווח — רווח; סטופ בכניסה או מתחת — הפסד
+        result = scalePnl(S) > 0 ? 'tp' : 'sl';
         const ex = excursion(after, f, exitTime);
-        this.record({ id: newId(), forecastId: f.id, result, exitPrice: Math.round(S.exit! * 100) / 100, exitTime, pnlR: Math.round((scalePnl(S) / risk) * 100) / 100, tpHits: S.hits,
+        this.record({ id: newId(), forecastId: f.id, result, exitPrice: Math.round(S.exit! * 100) / 100, exitTime, pnlR: Math.round((scalePnl(S) / risk) * 100) / 100, tpHits: S.hits, ...(S.trail ? { steps: S.steps } : {}),
           mfe: ex.mfe, mae: ex.mae, mfeR: ex.mfeR, maeR: ex.maeR, ...(ex.wentAgainstFirst != null ? { wentAgainstFirst: ex.wentAgainstFirst } : {}) });
         continue;
       }
@@ -208,6 +215,9 @@ export class Forecaster extends EventEmitter {
     });
   }
 }
+
+/** קידום סטופ לעסקה חדשה (נקבע ברגע היצירה ולא משתנה אחר כך) */
+const trailOf = (f: Forecast) => f.direction !== 'WAIT' && config.trail.pips > 0 ? { trailStep: Math.round(config.trail.pips * config.trail.pip * 100) / 100 } : {};
 
 /** חלקי תאריך באזור זמן נתון (wd: 0=ראשון) */
 function localParts(t: number, tz: string) {

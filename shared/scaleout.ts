@@ -21,12 +21,16 @@ export interface ScaleState {
   done: boolean;
   /** מחיר הסגירה של היתרה (סטופ / כניסה / יעד אחרון / סגירה בזמן) */
   exit: number | null;
+  /** קידום סטופ: כל `trail` דולר של תנועה לטובה הסטופ מתקדם — שלב n → כניסה + (n−1)×trail. 0 = בלי */
+  trail: number;
+  /** כמה שלבי קידום הושגו */
+  steps: number;
   /** 'sl' = נסגרה בסטופ (כולל Break-even אחרי יעד), 'tp' = כל שלושת היעדים */
   closedBy: 'sl' | 'tp' | 'time' | null;
 }
 
-export function scaleStart(dir: 1 | -1, entry: number, sl: number, tps: [number, number, number]): ScaleState {
-  return { dir, entry, tps, stop: sl, hits: 0, realized: 0, done: false, exit: null, closedBy: null };
+export function scaleStart(dir: 1 | -1, entry: number, sl: number, tps: [number, number, number], trail = 0): ScaleState {
+  return { dir, entry, tps, stop: sl, hits: 0, realized: 0, done: false, exit: null, closedBy: null, trail, steps: 0 };
 }
 
 const remaining = (s: ScaleState) => 1 - s.hits * TP_SHARE;
@@ -48,10 +52,17 @@ export function scaleStep(s: ScaleState, high: number, low: number): number {
     s.hits++; got++;
   }
   if (s.hits === 3) { s.exit = s.tps[2]; s.closedBy = 'tp'; s.done = true; return got; }
-  if (got && s.hits >= 1) {
-    s.stop = s.entry;
-    if (touched(s.stop)) closeRest(s, s.stop, 'sl');
+  const before = s.stop;
+  const better = (p: number) => { if ((p - s.stop) * s.dir > 0) s.stop = p; };
+  if (got && s.hits >= 1) better(s.entry);
+  // קידום סטופ לפי מרחק: כל שלב של `trail` דולר לטובה
+  if (s.trail > 0) {
+    const fav = s.dir === 1 ? high - s.entry : s.entry - low;
+    const n = Math.floor(fav / s.trail + 1e-9);
+    if (n > s.steps) { s.steps = n; better(s.entry + s.dir * s.trail * (n - 1)); }
   }
+  // הסטופ זז בנר הזה ואותו נר נגע בו — הסדר בתוך הנר לא ידוע, ולכן סוגרים (שמרני)
+  if (s.stop !== before && touched(s.stop)) closeRest(s, s.stop, 'sl');
   return got;
 }
 

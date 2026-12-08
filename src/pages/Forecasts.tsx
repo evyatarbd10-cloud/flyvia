@@ -188,7 +188,7 @@ export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
                   <tr key={f.id} className="cursor-pointer border-b border-ink-800 hover:bg-ink-800/40" onClick={() => setOpen(f.id)}>
                     <td className="py-2">{fmtTime(f.createdAt, lang, true)}</td><td className="font-sans">{f.pick && '⭐ '}{t('h.' + f.horizon)}</td><td><DirBadge dir={f.direction} /></td>
                     <td className="text-end">{fmt(f.price)}</td><td className="text-end text-bear">{fmt(f.sl)}</td><td className="text-end text-bull">{f.tps ? <span className="text-xs">{f.tps.map(x => fmt(x)).join(' / ')}</span> : fmt(f.tp)}</td><td className="text-end">{f.quality}</td>
-                    <td className="text-end font-sans">{f.outcome ? <span className={f.outcome.pnlR > 0 ? 'text-bull' : 'text-bear'}>{f.outcome.tpHits ? t('tp3.hits', { n: f.outcome.tpHits }) : t(f.outcome.result === 'expired' ? (f.outcome.pnlR > 0 ? 'fc.res.win' : 'fc.res.loss') : 'fc.res.' + f.outcome.result)} <span className="num">({f.outcome.pnlR > 0 ? '+' : ''}{fmt(f.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
+                    <td className="text-end font-sans">{f.outcome ? <span className={f.outcome.pnlR > 0 ? 'text-bull' : 'text-bear'}>{f.outcome.tpHits ? t('tp3.hits', { n: f.outcome.tpHits }) : t(f.outcome.result === 'expired' ? (f.outcome.pnlR > 0 ? 'fc.res.win' : 'fc.res.loss') : (f.outcome.result === 'tp' && f.outcome.tpHits === 0 ? 'fc.res.win' : 'fc.res.' + f.outcome.result))} <span className="num">({f.outcome.pnlR > 0 ? '+' : ''}{fmt(f.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
                   </tr>
                 ))}
               </tbody>

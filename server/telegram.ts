@@ -73,12 +73,22 @@ export class TelegramBot {
       if (s && (s.pick || this.wants(s.horizon))) this.broadcast(this.outcomeText(s));
     });
     // אסטרטגיה מאושרת (רק אחרי אישור ידני): כניסה ויציאה
-    this.forecaster.on('tpHit', (f: StoredForecast, hits: number) => {
+    this.forecaster.on('tpHit', (f: StoredForecast, hits: number, stop: number) => {
       if (!(f.pick || this.wants(f.horizon)) || !f.tps) return;
-      const next = f.tps[hits];
-      this.broadcast([`🎯 <b>TP${hits} הושג</b> · ${f.pick ? '⭐ ' : ''}${f.direction} ${H_NAME[f.horizon]}`,
-        hits === 1 ? 'שליש נסגר. הזיזו את הסטופ למחיר הכניסה — מכאן העסקה בלי סיכון.' : 'עוד שליש נסגר. הסטופ נשאר בכניסה.',
-        `היעד הבא TP${hits + 1}: ${this.hub.status().isProxy ? '' : f2(next) + ' · '}${f2(Math.abs(next - f.price))}$ מהכניסה`].join('\n'));
+      const next = f.tps[hits], proxy = this.hub.status().isProxy;
+      this.broadcast([`🎯 <b>TP${hits} הושג</b> · XAUUSD ${f.direction === 'LONG' ? 'BUY' : 'SELL'} ${proxy ? '' : this.px(f.price)}${f.pick ? ' ⭐' : ''}`,
+        `שליש נסגר${hits > 1 ? ' (עוד שליש)' : ''}. SL: ${proxy ? this.stopDist(f, stop) : this.px(stop)}${Math.abs(stop - f.price) < 0.05 ? ' (כניסה)' : ''}`,
+        `TP הבא: ${proxy ? this.px(Math.abs(next - f.price)) + '$ מהכניסה' : this.px(next)}`].join('\n'));
+    });
+    // קידום סטופ: הודעה בכל 30 פיפס לטובה
+    this.forecaster.on('trail', (f: StoredForecast, steps: number, stop: number) => {
+      if (!(f.pick || this.wants(f.horizon)) || !f.trailStep) return;
+      const dir = f.direction === 'LONG' ? 1 : -1, proxy = this.hub.status().isProxy;
+      const pips = steps * config.trail.pips, reached = f.price + dir * f.trailStep * steps;
+      const lock = (stop - f.price) * dir;
+      this.broadcast([`🟢 <b>+${pips} פיפס</b> · XAUUSD ${dir === 1 ? 'BUY' : 'SELL'} ${proxy ? '' : this.px(f.price)}${f.pick ? ' ⭐' : ''}`,
+        proxy ? `המחיר התקדם ${this.px(f.trailStep * steps)}$ לטובה` : `המחיר הגיע ל-${this.px(reached)}`,
+        `➡️ קדמו SL ל-${proxy ? this.stopDist(f, stop) : this.px(stop)}${Math.abs(lock) < 0.05 ? ' (כניסה — בלי סיכון)' : lock > 0 ? ` (נעילת +${Math.round(lock / config.trail.pip)} פיפס)` : ''}`].join('\n'));
     });
     this.research?.on('forwardTp', (st: StrategyRecord, t: ForwardTrade) => {
       if (st.status !== 'active' || !t.tps || !t.tpHits) return;
@@ -107,6 +117,12 @@ export class TelegramBot {
   private wants(h: Horizon) { return config.telegram.horizons.includes(h); }
 
   /* ───── טקסטים ───── */
+  /** סטופ כמרחק מהכניסה (במצב PAXG, כשהמחירים לא של XAU) */
+  private stopDist(f: StoredForecast, stop: number) {
+    const d = (stop - f.price) * (f.direction === 'LONG' ? 1 : -1);
+    return Math.abs(d) < 0.05 ? 'כניסה' : `${d > 0 ? '+' : ''}${this.px(d)}$ מהכניסה`;
+  }
+
   /** מחיר בפורמט קצר: עד ספרה אחת אחרי הנקודה (3759 / 3759.4) */
   private px(v: number | null | undefined) { return v == null || !isFinite(v) ? '—' : String(Math.round(v * 10) / 10); }
 
@@ -147,6 +163,7 @@ export class TelegramBot {
       '¶',
       ...this.methodLines(f),
       f.tps ? '<i>שליש בכל TP · אחרי TP1 הזיזו את הסטופ לכניסה</i>' : '',
+      f.trailStep ? `<i>קידום סטופ: כל ${config.trail.pips} פיפס לטובה הסטופ מתקדם — +${config.trail.pips} → כניסה, +${config.trail.pips * 2} → +${config.trail.pips}… (הודעה בכל שלב)</i>` : '',
       f.pick && fails.length ? `⚠️ לא עברה: ${fails.join(', ')} — שקלו סיכון קטן יותר` : '',
       this.research?.active() ? '' : '🔬 <i>איתות מחקר — אין עדיין יתרון סטטיסטי מוכח</i>',
       this.link('#forecasts'),
@@ -170,7 +187,7 @@ export class TelegramBot {
     const o = s.outcome!, pts = pnlPoints(s)!;
     const mins = Math.round((o.exitTime - s.createdAt) / 60);
     return [
-      `${o.tpHits ? `✅ TP${o.tpHits}${o.tpHits < 3 ? (Math.abs(o.exitPrice - s.price) < 0.01 ? ' · יתרה נסגרה בכניסה' : ' · יתרה נסגרה בזמן') : ' — כל היעדים'}` : RES[o.result]} · <b>${s.pick ? '⭐ עסקת היום · ' : ''}${s.direction} ${H_NAME[s.horizon]}</b>`,
+      `${o.tpHits ? `✅ TP${o.tpHits}${o.tpHits < 3 ? (Math.abs(o.exitPrice - s.price) < 0.01 ? ' · יתרה נסגרה בכניסה' : ' · יתרה נסגרה בסטופ מקודם') : ' — כל היעדים'}` : o.result === 'tp' && o.tpHits === 0 ? '✅ נסגרה בסטופ מקודם (ברווח)' : o.tpHits === 0 && Math.abs(o.exitPrice - s.price) < 0.01 ? '❌ נסגרה בכניסה (סטופ מקודם)' : RES[o.result]} · <b>${s.pick ? '⭐ עסקת היום · ' : ''}${s.direction} ${H_NAME[s.horizon]}</b>`,
       `תוצאה: <b>${LRI(sgn(o.pnlR) + 'R')}</b> (${LRI(sgn(pts) + '$')} לאונקייה)`,
       `כניסה ${f2(s.price)} ← יציאה ${f2(o.exitPrice)} · משך ${mins < 60 ? mins + ' דק׳' : (mins / 60).toFixed(1) + ' שע׳'}`,
     ].join('\n');
@@ -187,7 +204,7 @@ export class TelegramBot {
     const lines = [
       head,
       `עסקאות: <b>${t.n}</b> · ✅ ${t.wins} · ❌ ${t.losses}${r.open ? ` · פתוחות ${r.open}` : ''}`,
-      t.ladder.n ? `🎯 פילוח יעדים (${t.ladder.n}): סטופ ${t.ladder.sl} · TP1 בלבד ${t.ladder.tp1} · עד TP2 ${t.ladder.tp2} · עד TP3 ${t.ladder.tp3}` : '',
+      t.ladder.n ? `🎯 פילוח יעדים (${t.ladder.n}): סטופ ${t.ladder.sl} · סטופ מקודם ברווח ${t.ladder.trail} · TP1 בלבד ${t.ladder.tp1} · עד TP2 ${t.ladder.tp2} · עד TP3 ${t.ladder.tp3}` : '',
       t.winRate != null ? `אחוז הצלחה (רווח מתוך העסקאות שנסגרו): <b>${Math.round(t.winRate * 100)}%</b>${t.wins + t.losses < 20 ? ' (מדגם קטן)' : ''}` : '',
       `סה״כ: <b>${LRI(sgn(t.r) + 'R')}</b> (${LRI(sgn(t.pts) + '$')} לאונקייה · ${LRI(sgn(t.pts * 10) + '$')} ב-0.10 לוט)`,
       `ירידה מקסימלית: ${f2(r.maxDrawdownR)}R · רצף הפסדים: ${r.maxLossStreak}`,

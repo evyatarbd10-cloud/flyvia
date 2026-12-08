@@ -60,9 +60,10 @@ export function TradeModal({ id, onClose }: { id: string | null; onClose: () => 
               {f.tps ? f.tps.map((x, i) => <Row key={i} k={`TP${i + 1}`} raw v={<span className="num text-bull">{fmt(x)} <span className="text-ink-500">({fmt(Math.abs(x - f.price))}$)</span>{o?.tpHits != null && o.tpHits > i && <span className="ms-1">✓</span>}</span>} />)
                 : <Row k="td.tp" v={<span className="num text-bull">{fmt(f.tp)} <span className="text-ink-500">({fmt(Math.abs((f.tp ?? f.price) - f.price))}$)</span></span>} />}
               {f.tps && <p className="py-1 text-[11px] text-ink-400">{t('tp3.note')}</p>}
+              {f.trailStep ? <p className="py-1 text-[11px] text-ink-400">{t('tr.note', { p: Math.round(f.trailStep * 10), p2: Math.round(f.trailStep * 20), d: fmt(f.trailStep) })}{o?.steps ? ` · ${t('tr.reached', { n: o.steps })}` : ''}</p> : null}
               <Row k="td.rr" v={<span className="num">1 : {fmt(f.rr, 2)}</span>} />
               <Row k="td.score" v={<span className="num">{f.quality}/100 · {fmt(f.score, 2)}</span>} />
-              <Row k="td.closeReason" v={o ? (o.tpHits ? t('tp3.hits', { n: o.tpHits }) + (o.tpHits < 3 ? ' · ' + t(Math.abs(o.exitPrice - f.price) < 0.01 ? 'td.cr.be' : 'td.cr.expired') : '') : t('td.cr.' + o.result)) : '—'} cls={o ? tone(o.pnlR) : ''} />
+              <Row k="td.closeReason" v={o ? (o.tpHits ? t('tp3.hits', { n: o.tpHits }) + (o.tpHits < 3 ? ' · ' + t(Math.abs(o.exitPrice - f.price) < 0.01 ? 'td.cr.be' : (o.steps ? 'td.cr.trail' : 'td.cr.expired')) : '') : t(o.result === 'tp' && o.tpHits === 0 ? 'td.cr.trail' : 'td.cr.' + o.result)) : '—'} cls={o ? tone(o.pnlR) : ''} />
             </Sec>
 
             <Sec title="td.pnl">

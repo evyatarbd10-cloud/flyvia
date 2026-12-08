@@ -45,7 +45,23 @@ import { isWin, ladderOf } from '../shared/report';
 test('פילוח יעדים ורווח/הפסד בלי פקיעה', () => {
   const o = (result: any, pnlR: number, tpHits?: number) => ({ id: 'x', forecastId: 'y', result, exitPrice: 0, exitTime: 0, pnlR, ...(tpHits != null ? { tpHits } : {}) });
   const L = ladderOf([o('sl', -1, 0), o('tp', 0.33, 1), o('tp', 1, 2), o('tp', 2, 3), o('tp', 1.5), o('void', 0, 0)]);
-  assert.deepEqual({ ...L }, { n: 4, sl: 1, tp1: 1, tp2: 1, tp3: 1, r: 2.33 });
+  assert.deepEqual({ ...L }, { n: 4, sl: 1, trail: 0, tp1: 1, tp2: 1, tp3: 1, r: 2.33 });
   assert.equal(isWin(o('expired', 0.2) as any), true);
   assert.equal(isWin(o('expired', -0.2) as any), false);
+});
+
+test('קידום סטופ כל 3$: +3 → סטופ בכניסה, +6 → סטופ ב-+3', () => {
+  const s = scaleStart(1, 100, 90, [110, 120, 130], 3);
+  scaleStep(s, 103.5, 101); assert.equal(s.steps, 1); assert.equal(s.stop, 100); assert.equal(s.done, false);
+  scaleStep(s, 106.2, 104); assert.equal(s.steps, 2); assert.equal(s.stop, 103);
+  scaleStep(s, 105, 102.9); assert.equal(s.done, true); assert.ok(Math.abs(s.realized - 3) < 1e-9);
+});
+test('קידום סטופ ונגיעה בסטופ החדש באותו נר — נסגר (שמרני)', () => {
+  const s = scaleStart(1, 100, 90, [110, 120, 130], 3);
+  scaleStep(s, 103.2, 99.8); assert.equal(s.done, true); assert.equal(s.realized, 0);
+});
+test('קידום סטופ אחרי TP1 — הסטופ לא חוזר אחורה', () => {
+  const s = scaleStart(-1, 100, 110, [90, 80, 70], 3);
+  scaleStep(s, 100, 89); // TP1 + 3 שלבים (11$) → סטופ 94
+  assert.equal(s.hits, 1); assert.equal(s.stop, 94);
 });
