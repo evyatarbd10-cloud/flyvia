@@ -41,7 +41,7 @@ export class TelegramBot {
   lastError: string | null = null;
   lastSent: number | null = null;
   private offset = 0;
-  private queue: { chat: string; text: string }[] = [];
+  private queue: { chat: string; text: string; tries?: number; plain?: boolean }[] = [];
   private sending = false;
   private downSince: number | null = null;
   private downAlerted = false;
@@ -208,13 +208,22 @@ export class TelegramBot {
     while (this.queue.length) {
       const m = this.queue.shift()!;
       try {
-        await this.call('sendMessage', { chat_id: m.chat, text: m.text, parse_mode: 'HTML', disable_web_page_preview: true });
+        await this.call('sendMessage', { chat_id: m.chat, text: m.text, ...(m.plain ? {} : { parse_mode: 'HTML' }), disable_web_page_preview: true });
         this.lastSent = Date.now() / 1000;
         if (this.chats.length) this.lastError = null;
       } catch (e: any) {
         this.lastError = `שליחה לטלגרם נכשלה: ${e.message}`;
+        console.error('telegram send', e.message);
         const wait = Number(/retry after (\d+)/i.exec(e.message)?.[1]);
+        const tries = (m.tries ?? 0) + 1;
         if (wait) { this.queue.unshift(m); await new Promise(r => setTimeout(r, wait * 1000)); }
+        // HTML שטלגרם לא הצליח לפענח — שולחים שוב כטקסט רגיל, כדי שההודעה לא תאבד
+        else if (/can't parse entities/i.test(e.message) && !m.plain) this.queue.unshift({ ...m, plain: true, text: m.text.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') });
+        // תקלת רשת / שרת של טלגרם — עד 5 ניסיונות עם המתנה הולכת וגדלה (לא על טוקן שגוי או צ'אט חסום)
+        else if (tries < 5 && !/^(400|401|403)\b/.test(e.message) && !/הטוקן/.test(e.message)) {
+          await new Promise(r => setTimeout(r, Math.min(60, 5 * 2 ** tries) * 1000));
+          this.queue.unshift({ ...m, tries });
+        }
       }
       await new Promise(r => setTimeout(r, 1100)); // מגבלת קצב של טלגרם
     }

@@ -15,8 +15,8 @@ export const config = {
   telegram: {
     token: env('TELEGRAM_BOT_TOKEN'),
     chatIds: env('TELEGRAM_CHAT_ID').split(/[,\s]+/).filter(Boolean),
-    // ברירת מחדל בלי 5 דקות — שם יש הרבה איתותים. אפשר להוסיף: TELEGRAM_HORIZONS=5m,15m,1h,4h,24h
-    horizons: (env('TELEGRAM_HORIZONS') || '15m,1h,4h,24h').split(/[,\s]+/).filter(h => ['5m', '15m', '1h', '4h', '24h'].includes(h)) as ('5m' | '15m' | '1h' | '4h' | '24h')[],
+    // ברירת מחדל: כל הטווחים — הודעה על כל עסקה שהאתר סופר. לצמצום: TELEGRAM_HORIZONS=15m,1h,4h,24h
+    horizons: (env('TELEGRAM_HORIZONS') || '5m,15m,1h,4h,24h').split(/[,\s]+/).filter(h => ['5m', '15m', '1h', '4h', '24h'].includes(h)) as ('5m' | '15m' | '1h' | '4h' | '24h')[],
     tz: env('TELEGRAM_TZ') || 'Asia/Jerusalem',
     apiBase: env('TELEGRAM_API_URL') || 'https://api.telegram.org',
   },
