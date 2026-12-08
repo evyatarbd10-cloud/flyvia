@@ -17,6 +17,8 @@ import { simulatedProvider } from './providers/simulated';
 import { twelveDataProvider } from './providers/twelvedata';
 import { hybridProvider } from './providers/hybrid';
 import { TelegramBot } from './telegram';
+import { ResearchEngine } from './research/engine';
+import { researchRoutes } from './research/api';
 
 const provider = config.dataProvider === 'oanda' ? oandaProvider()
   : config.dataProvider === 'simulated' ? simulatedProvider()
@@ -26,7 +28,8 @@ const provider = config.dataProvider === 'oanda' ? oandaProvider()
 const hub = new MarketHub(provider);
 const forecaster = new Forecaster(hub);
 const demo = new DemoService(hub, forecaster);
-const telegram = new TelegramBot(hub, forecaster);
+const research = new ResearchEngine(hub);
+const telegram = new TelegramBot(hub, forecaster, research);
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -45,8 +48,15 @@ const wrap = (fn: (req: express.Request, res: express.Response) => Promise<unkno
   (req, res) => { fn(req, res).catch(e => { console.error(e); res.status(500).json({ error: String(e?.message || e) }); }); };
 
 app.get('/api/status', (_req, res) => {
-  res.json({ market: hub.status(), tick: hub.tick, storage: { kind: store.kind, persistent: store.persistent, error: store.error }, services: servicesStatus(), telegram: telegram.status(), serverTime: Date.now() / 1000 });
+  res.json({ market: hub.status(), tick: hub.tick, storage: { kind: store.kind, persistent: store.persistent, error: store.error }, services: servicesStatus(), telegram: telegram.status(), research: tradingMode(), serverTime: Date.now() / 1000 });
 });
+/** מצב מסחר: NO TRADE כל עוד אין אסטרטגיה שעברה את כל הבדיקות ואושרה ידנית */
+function tradingMode() {
+  const a = research.active();
+  return { mode: a ? 'active' : 'no_trade', active: a ? { id: a.id, version: a.version, key: a.key, tf: a.def.tf } : null, running: research.running };
+}
+researchRoutes(app, research, forecaster, wrap);
+
 let lastTest = 0;
 app.post('/api/telegram/test', wrap(async (_req, res) => {
   if (!telegram.status().configured) { res.status(422).json({ error: 'tg.notConfigured' }); return; }
@@ -116,6 +126,7 @@ hub.on('analysis', tf => broadcast({ type: 'analysis', tf }));
 hub.on('status', s => broadcast({ type: 'status', market: s }));
 forecaster.on('forecasts', () => broadcast({ type: 'forecasts' }));
 forecaster.on('outcome', () => broadcast({ type: 'outcome' }));
+research.on('changed', () => broadcast({ type: 'research' }));
 demo.on('changed', (clientId: string) => { for (const [ws, id] of clients) if (id === clientId) send(ws, { type: 'demo' }); });
 // עדכון רווח צף בחשבונות דמו עם פוזיציות פתוחות
 setInterval(() => { for (const [ws, id] of clients) if (id) send(ws, { type: 'demo-tick' }); }, 3000);
@@ -126,6 +137,7 @@ async function main() {
   await hub.start();
   await forecaster.init();
   await demo.init();
+  await research.init();
   await telegram.start();
   console.log('market hub ready', hub.status());
 }

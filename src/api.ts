@@ -39,7 +39,7 @@ function connect(retry = 0) {
 connect();
 
 /* ───── hooks ───── */
-export interface StatusPayload { market: ProviderStatus; tick: Tick | null; storage: { kind: string; persistent: boolean; error: string | null }; services: { id: string; configured: boolean; required: string | null; paid: boolean; phase: number }[]; telegram?: TelegramStatus; serverTime: number }
+export interface StatusPayload { market: ProviderStatus; tick: Tick | null; storage: { kind: string; persistent: boolean; error: string | null }; services: { id: string; configured: boolean; required: string | null; paid: boolean; phase: number }[]; telegram?: TelegramStatus; research?: { mode: 'active' | 'no_trade'; active: { id: string; version: number; key: string; tf: string } | null; running: boolean }; serverTime: number }
 export interface TelegramStatus { configured: boolean; username: string | null; chats: number; horizons: string[]; lastError: string | null; lastSent: number | null }
 
 export function useStatus() {

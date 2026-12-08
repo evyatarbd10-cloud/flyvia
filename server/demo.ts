@@ -40,7 +40,7 @@ export class DemoService extends EventEmitter {
   constructor(private hub: MarketHub, private forecaster: Forecaster) { super(); }
 
   async init() {
-    for (const r of await store.load('demo_events')) this.apply(r.client_id as string, r.payload as Ev, r.created_at);
+    for (const r of await store.load('demo_events')) if (r.client_id !== 'research') this.apply(r.client_id as string, r.payload as Ev, r.created_at);
     this.hub.on('tick', () => this.checkStops());
     // גם בין עדכוני מחיר: נר דקה שנגע ב-SL/TP (חשוב לספק שמתעדכן כל כמה דקות)
     this.hub.on('closed', (tf: string, k: Candle) => { if (tf === '1m') this.checkCandle(k); });

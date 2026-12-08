@@ -3,6 +3,7 @@
 import { EventEmitter } from 'node:events';
 import { blockedForecast, expirySec, HORIZON_TF, makeForecast, makePick } from '../shared/forecast';
 import { config } from './config';
+import { buildSnapshot, excursion } from './research/lessons';
 import type { Forecast, ForecastOutcome, Horizon, StoredForecast, TF } from '../shared/types';
 import { HORIZONS } from '../shared/types';
 import type { MarketHub } from './market';
@@ -64,8 +65,9 @@ export class Forecaster extends EventEmitter {
     if (!cands.length) return;
     const best = cands.sort((a, b) => b.rank - a.rank)[0].f;
     const stored: StoredForecast = { ...best, id: newId(), feed, pick: true };
+    try { stored.snapshot = buildSnapshot(this.hub, stored); } catch (e: any) { console.error('snapshot', e.message); }
     this.history.push(stored);
-    store.append('forecasts', { id: stored.id, created_at: new Date(best.createdAt * 1000).toISOString(), payload: { ...best, feed, pick: true } })
+    store.append('forecasts', { id: stored.id, created_at: new Date(best.createdAt * 1000).toISOString(), payload: { ...best, feed, pick: true, snapshot: stored.snapshot } })
       .catch(e => console.error('store pick', e.message));
     this.emit('signal', stored);
     this.emit('forecasts', this.current);
@@ -92,9 +94,11 @@ export class Forecaster extends EventEmitter {
       if (st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h]) {
         this.lastSig[h] = sig(f);
         const stored: StoredForecast = { ...f, id: newId(), feed: st.feed };
+        // צילום מצב מלא רק לעסקאות (לא ל-WAIT) — נשמר פעם אחת ולא מחושב מחדש
+        if (f.direction !== 'WAIT') { try { stored.snapshot = buildSnapshot(this.hub, stored); } catch (e: any) { console.error('snapshot', e.message); } }
         this.history.push(stored);
         if (f.direction !== 'WAIT' && this.signals().some(s => s.id === stored.id)) this.emit('signal', stored);
-        store.append('forecasts', { id: stored.id, created_at: new Date(f.createdAt * 1000).toISOString(), payload: { ...f, feed: st.feed } })
+        store.append('forecasts', { id: stored.id, created_at: new Date(f.createdAt * 1000).toISOString(), payload: { ...f, feed: st.feed, ...(stored.snapshot ? { snapshot: stored.snapshot } : {}) } })
           .catch(e => console.error('store forecast', e.message));
       }
     }
@@ -127,7 +131,9 @@ export class Forecaster extends EventEmitter {
         result = 'expired'; exitPrice = k.close; exitTime = exp;
       }
       if (!result) continue;
-      this.record({ id: newId(), forecastId: f.id, result, exitPrice, exitTime, pnlR: Math.round(((exitPrice - entry) * dir / risk) * 100) / 100 });
+      const ex = excursion(m1, f, exitTime);
+      this.record({ id: newId(), forecastId: f.id, result, exitPrice, exitTime, pnlR: Math.round(((exitPrice - entry) * dir / risk) * 100) / 100,
+        mfe: ex.mfe, mae: ex.mae, mfeR: ex.mfeR, maeR: ex.maeR, ...(ex.wentAgainstFirst != null ? { wentAgainstFirst: ex.wentAgainstFirst } : {}) });
     }
   }
 

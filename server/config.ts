@@ -1,6 +1,8 @@
 /* הגדרות שרת. כל המפתחות נקראים רק כאן ולא נשלחים לדפדפן. */
 const env = (k: string) => (process.env[k] || '').trim();
 
+const num = (k: string, d: number) => { const v = Number(env(k)); return env(k) !== '' && isFinite(v) ? v : d; };
+
 export const config = {
   port: Number(env('PORT')) || 8080,
   dataProvider: (env('DATA_PROVIDER') || (env('OANDA_API_TOKEN') && env('OANDA_ACCOUNT_ID') ? 'oanda' : env('TWELVEDATA_API_KEY') ? 'twelvedata' : 'hybrid')) as 'oanda' | 'binance' | 'simulated' | 'twelvedata' | 'hybrid',
@@ -25,6 +27,28 @@ export const config = {
   dailyPicks: (env('DAILY_PICKS') || '10:00,16:00').toLowerCase() === 'off' ? [] : (env('DAILY_PICKS') || '10:00,16:00').split(/[,\s]+/).filter(x => /^\d{1,2}:\d{2}$/.test(x)).map(x => { const [h, m] = x.split(':').map(Number); return h * 60 + m; }).sort((a, b) => a - b),
   dailyPickTz: env('DAILY_PICKS_TZ') || env('TELEGRAM_TZ') || 'Asia/Jerusalem',
   newsKey: env('NEWS_API_KEY'),
+  /** מפתח מנהל לאישור אסטרטגיות (האתר ציבורי — בלי מפתח אי אפשר לאשר). מוגדר ב-Railway בלבד */
+  adminToken: env('ADMIN_TOKEN'),
+  research: {
+    enabled: (env('RESEARCH_ENABLED') || 'on').toLowerCase() !== 'off',
+    dataSource: (env('RESEARCH_DATA') || (env('DATA_PROVIDER') === 'simulated' ? 'simulated' : 'binance')) as 'binance' | 'simulated',
+    intervalH: num('RESEARCH_INTERVAL_H', 12),
+    /** כמה שילובים נבדקים בכל מחזור — מגביל התאמת יתר ומשאבי מחשוב */
+    budget: num('RESEARCH_BUDGET', 120),
+    days15m: num('RESEARCH_DAYS_15M', 365),
+    days1h: num('RESEARCH_DAYS_1H', 730),
+    costs: { spread: num('RESEARCH_SPREAD', 0.35), slippage: num('RESEARCH_SLIPPAGE', 0.1), commission: num('RESEARCH_COMMISSION', 0) },
+    /** תנאי אישור — ניתנים לשינוי לצורכי מחקר. שיטת המדידה עצמה לא משתנה */
+    criteria: {
+      minWinRate: num('RESEARCH_MIN_WINRATE', 0.7),
+      minPF: num('RESEARCH_MIN_PF', 1.5),
+      minTrades: num('RESEARCH_MIN_TRADES', 300),
+      maxDD: num('RESEARCH_MAX_DD_R', 25),
+      minWfShare: num('RESEARCH_MIN_WF', 0.8),
+      minRobust: num('RESEARCH_MIN_ROBUST', 0.75),
+      forwardMin: num('RESEARCH_FORWARD_MIN', 30),
+    },
+  },
 };
 
 /** אילו שירותים מוגדרים — בלי לחשוף את המפתחות עצמם */

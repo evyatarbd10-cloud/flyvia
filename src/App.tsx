@@ -10,9 +10,11 @@ import { RiskPage } from './pages/Risk';
 import { SystemPage } from './pages/System';
 import { SoonPage } from './pages/Soon';
 import { WeeklyPage } from './pages/Weekly';
+import { LabPage } from './pages/Lab';
+import { LearningPage } from './pages/Learning';
 
-const PAGES: Page[] = ['dashboard', 'analysis', 'forecasts', 'demo', 'journal', 'weekly', 'risk', 'news', 'chat', 'backtest', 'alerts', 'system'];
-const fromHash = (): Page => { const h = location.hash.replace('#', '') as Page; return PAGES.includes(h) ? h : 'dashboard'; };
+const PAGES: Page[] = ['dashboard', 'analysis', 'forecasts', 'demo', 'journal', 'weekly', 'lab', 'learning', 'risk', 'news', 'chat', 'alerts', 'system'];
+const fromHash = (): Page => { const h = location.hash.replace('#', ''); return h === 'backtest' ? 'lab' : PAGES.includes(h as Page) ? h as Page : 'dashboard'; };
 
 export default function App() {
   const [page, setPageState] = useState<Page>(fromHash);
@@ -27,9 +29,11 @@ export default function App() {
       {page === 'demo' && <DemoPage preset={preset} clearPreset={() => setPreset(null)} />}
       {page === 'journal' && <JournalPage />}
       {page === 'weekly' && <WeeklyPage />}
+      {page === 'lab' && <LabPage />}
+      {page === 'learning' && <LearningPage go={setPage} />}
       {page === 'risk' && <RiskPage />}
       {page === 'system' && <SystemPage />}
-      {(page === 'news' || page === 'chat' || page === 'backtest' || page === 'alerts') && <SoonPage id={page} />}
+      {(page === 'news' || page === 'chat' || page === 'alerts') && <SoonPage id={page} />}
     </Layout>
   );
 }

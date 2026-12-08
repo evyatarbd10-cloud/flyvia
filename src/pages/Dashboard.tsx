@@ -4,11 +4,12 @@ import { HORIZONS } from '../../shared/types';
 import { fmt, fmtTime, useAnalysis, useCandles, useForecasts, useStatus, useTick } from '../api';
 import { distFromEntry } from './Forecasts';
 import { WeekCard } from './WeekCard';
+import { ModeBanner } from './Lab';
 import { useI18n } from '../i18n';
 import { CandleChart, type Layer } from '../components/CandleChart';
 import { Card, DirBadge, Empty, LayerToggles, Price, QualityBar, Stat, StateBadge, TfSelect, cx } from '../components/ui';
 
-export function Dashboard({ go }: { go: (p: 'forecasts' | 'analysis' | 'weekly') => void }) {
+export function Dashboard({ go }: { go: (p: 'forecasts' | 'analysis' | 'weekly' | 'learning') => void }) {
   const { t, lang } = useI18n();
   const [tf, setTf] = useState<TF>(() => (localStorage.getItem('goldai.tf') as TF) || '15m');
   const [layers, setLayers] = useState<Set<Layer>>(new Set(['ema', 'sr', 'fvg', 'structure']));
@@ -17,7 +18,7 @@ export function Dashboard({ go }: { go: (p: 'forecasts' | 'analysis' | 'weekly')
   const analysis = useAnalysis(tf);
   const forecasts = useForecasts();
   const tick = useTick();
-  const { market } = useStatus();
+  const { market, status } = useStatus();
   const choose = (x: TF) => { setTf(x); localStorage.setItem('goldai.tf', x); };
 
   // נתוני היום מנר היום (מיושר לפי הספק — ב-OANDA היום מתחיל ב-17:00 ניו יורק)
@@ -31,6 +32,7 @@ export function Dashboard({ go }: { go: (p: 'forecasts' | 'analysis' | 'weekly')
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
       <div className="min-w-0 space-y-4">
+        <button type="button" className="block w-full text-start" onClick={() => go('learning')}><ModeBanner active={status?.research?.active ?? null} /></button>
         {/* מחיר ומצב */}
         <div className="grid gap-3 rounded-2xl border border-ink-700/80 bg-gradient-to-br from-ink-850 via-ink-900 to-ink-950 p-4 sm:grid-cols-[auto_1fr]">
           <div className="pe-6">

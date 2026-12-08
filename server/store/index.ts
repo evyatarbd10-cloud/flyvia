@@ -4,7 +4,7 @@ import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config } from '../config';
 
-export type Table = 'forecasts' | 'forecast_outcomes' | 'demo_events';
+export type Table = 'forecasts' | 'forecast_outcomes' | 'demo_events' | 'research_events';
 export interface Row { id: string; created_at: string; client_id?: string | null; payload: any }
 
 export interface Store {
@@ -14,6 +14,8 @@ export interface Store {
   error: string | null;
   load(table: Table): Promise<Row[]>;
   append(table: Table, row: Row): Promise<void>;
+  /** האם הטבלה קיימת ונגישה (בלי לסמן שגיאה כללית) */
+  probe(table: Table): Promise<boolean>;
 }
 
 function fileStore(): Store {
@@ -26,6 +28,7 @@ function fileStore(): Store {
         return txt.split('\n').filter(Boolean).map(l => JSON.parse(l));
       } catch { return []; }
     },
+    async probe() { return true; },
     async append(table, row) {
       await mkdir(dir, { recursive: true });
       await appendFile(join(dir, `${table}.jsonl`), JSON.stringify(row) + '\n');
@@ -65,6 +68,9 @@ function supabaseStore(): Store {
         console.error(s.error);
         return out;
       }
+    },
+    async probe(table) {
+      try { const r = await fetch(`${url}/rest/v1/${table}?select=id&limit=1`, { headers }); return r.ok; } catch { return false; }
     },
     async append(table, row) {
       let r: Response;

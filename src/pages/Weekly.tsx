@@ -1,6 +1,7 @@
 /* סיכום שבועי: כל עסקה פוטנציאלית שהמערכת זיהתה, איך הסתיימה, ואילו שיטות עבדו */
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { report, pnlPoints, methodOf, type Signal } from '../../shared/report';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { TradeModal } from '../components/TradeModal';
+import { report, pnlPoints, type Signal } from '../../shared/report';
 import { api, fmt, fmtTime } from '../api';
 import { useI18n } from '../i18n';
 import { Card, DirBadge, Empty, Stat, btnCls, cx } from '../components/ui';
@@ -48,12 +49,13 @@ function Curve({ points }: { points: { t: number; r: number }[] }) {
 }
 
 export function WeeklyPage() {
-  const { t, tm, lang } = useI18n();
+  const { t, lang } = useI18n();
   const [from, setFrom] = useState(() => weekStart(Date.now() / 1000));
   const to = addWeeks(from, 1);
   const { data, error } = useWeekSignals(from, to);
   const r = useMemo(() => data ? report(data.signals, from, to) : null, [data, from, to]);
-  const [open, setOpen] = useState<string | null>(null);
+  const [modal, setModal] = useState<string | null>(null);
+  const closeModal = useCallback(() => setModal(null), []);
   const now = Date.now() / 1000;
   const inProgress = to > now;
   const dateFmt = (v: number) => new Date(v * 1000).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -176,9 +178,8 @@ export function WeeklyPage() {
               <tbody className="num">
                 {[...r.signals].reverse().map(s => {
                   const pts = pnlPoints(s);
-                  const sup = s.factors.filter(f => f.score * (s.direction === 'LONG' ? 1 : -1) >= 0.2).map(f => methodOf(f.key)).filter(Boolean) as string[];
                   return (<Fragment key={s.id}>
-                    <tr className="cursor-pointer border-b border-ink-800 hover:bg-ink-800/40" onClick={() => setOpen(open === s.id ? null : s.id)}>
+                    <tr className="cursor-pointer border-b border-ink-800 hover:bg-ink-800/40" onClick={() => setModal(s.id)}>
                       <td className="py-2">{fmtTime(s.createdAt, lang, true)}</td><td className="font-sans">{s.pick && <span title={t('pick.title')}>⭐ </span>}{t('h.' + s.horizon)}</td><td><DirBadge dir={s.direction} /></td>
                       <td className="text-end">{fmt(s.price)}</td><td className="text-end text-bear">{fmt(s.sl)}</td><td className="text-end text-bull">{fmt(s.tp)}</td>
                       <td className="text-end">{s.outcome ? fmt(s.outcome.exitPrice) : '—'}</td>
@@ -186,12 +187,6 @@ export function WeeklyPage() {
                       <td className={cx('text-end', tone(pts))}>{pts == null ? '—' : sign(pts)}</td>
                       <td className="text-end font-sans text-xs text-ink-400">{fmtDur(dur(s))}</td>
                     </tr>
-                    {open === s.id && (
-                      <tr className="border-b border-ink-800 bg-ink-850/60"><td colSpan={10} className="px-3 py-2 font-sans text-xs text-ink-300">
-                        {s.pick && <div className="mb-1 text-gold-300">⭐ {t('pick.title')}{s.waitReasons?.length ? ' — ' + t('pick.failed') + ': ' + s.waitReasons.map(w => tm(w)).join(' · ') : ''}</div>}
-                        {t('fc.quality')}: <b className="num">{s.quality}</b> · R:R <b className="num">1:{fmt(s.rr, 1)}</b> · {t('wk.supportedBy')}: {sup.length ? [...new Set(sup)].map(methodName).join(', ') : '—'}
-                      </td></tr>
-                    )}
                   </Fragment>);
                 })}
               </tbody>
@@ -200,6 +195,7 @@ export function WeeklyPage() {
           <p className="mt-2 text-[11px] text-ink-400">{t('wk.clickRow')}</p>
         </Card>
       </>)}
+      <TradeModal id={modal} onClose={closeModal} />
     </div>
   );
 }

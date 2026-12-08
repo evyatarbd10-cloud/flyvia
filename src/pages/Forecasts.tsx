@@ -4,6 +4,9 @@ import type { Signal } from '../../shared/report';
 import { fmt, fmtTime, useForecasts, useResource, useStatus } from '../api';
 import { useI18n } from '../i18n';
 import { Card, DirBadge, Empty, QualityBar, btnCls, cx } from '../components/ui';
+import { useCallback, useState } from 'react';
+import { TradeModal } from '../components/TradeModal';
+import { ModeBanner } from './Lab';
 
 interface Hist { stats: { horizon: Horizon | 'pick'; total: number; resolved: number; tp: number; sl: number; expired: number; winRate: number | null; avgR: number | null; reliable: boolean }[]; items: Signal[] }
 
@@ -128,11 +131,15 @@ function PickCard({ s, proxy }: { s: Signal; proxy: boolean }) {
 export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
   const { t, lang } = useI18n();
   const fc = useForecasts();
-  const { market } = useStatus();
+  const { market, status } = useStatus();
   const proxy = !!market?.isProxy;
+  const [open, setOpen] = useState<string | null>(null);
+  const closeModal = useCallback(() => setOpen(null), []);
   const { data: hist } = useResource<Hist>('/api/forecasts/history?limit=100', ['outcome', 'forecasts']);
   return (
     <div className="space-y-4">
+      <ModeBanner active={status?.research?.active ?? null} />
+      <p className="-mt-2 text-[11px] text-ink-400">{t('mode.signalsNote')}</p>
       {hist?.items.filter(s => s.pick && !s.outcome).map(s => <PickCard key={s.id} s={s} proxy={proxy} />)}
       <div className="grid gap-4 xl:grid-cols-2">
         {HORIZONS.map(h => fc[h] ? <ForecastCard key={h} f={fc[h]!} onTrade={onTrade} proxy={proxy} /> : <Card key={h} title={t('h.' + h)}><Empty>{t('common.loading')}</Empty></Card>)}
@@ -168,7 +175,7 @@ export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
               </tr></thead>
               <tbody className="num">
                 {hist.items.map(f => (
-                  <tr key={f.id} className="border-b border-ink-800">
+                  <tr key={f.id} className="cursor-pointer border-b border-ink-800 hover:bg-ink-800/40" onClick={() => setOpen(f.id)}>
                     <td className="py-2">{fmtTime(f.createdAt, lang, true)}</td><td className="font-sans">{f.pick && '⭐ '}{t('h.' + f.horizon)}</td><td><DirBadge dir={f.direction} /></td>
                     <td className="text-end">{fmt(f.price)}</td><td className="text-end text-bear">{fmt(f.sl)}</td><td className="text-end text-bull">{fmt(f.tp)}</td><td className="text-end">{f.quality}</td>
                     <td className="text-end font-sans">{f.outcome ? <span className={f.outcome.pnlR > 0 ? 'text-bull' : 'text-bear'}>{t('fc.res.' + f.outcome.result)} <span className="num">({f.outcome.pnlR > 0 ? '+' : ''}{fmt(f.outcome.pnlR)}R)</span></span> : <span className="text-ink-400">{t('fc.res.open')}</span>}</td>
@@ -178,7 +185,9 @@ export function ForecastsPage({ onTrade }: { onTrade: (f: Forecast) => void }) {
             </table>
           </div>
         ) : <Empty>{t('fc.noHistory')}</Empty>}
+        {hist?.items.length ? <p className="mt-2 text-[11px] text-ink-400">{t('wk.clickRow')}</p> : null}
       </Card>
+      <TradeModal id={open} onClose={closeModal} />
     </div>
   );
 }

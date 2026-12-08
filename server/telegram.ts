@@ -7,6 +7,8 @@ import { methodOf, pnlPoints, report, type Signal } from '../shared/report';
 import { config } from './config';
 import type { MarketHub } from './market';
 import type { Forecaster } from './forecaster';
+import type { ResearchEngine } from './research/engine';
+import type { ForwardTrade, StrategyRecord } from '../shared/research/types';
 
 const H_NAME: Record<Horizon, string> = { '5m': '5 דקות', '15m': '15 דקות', '1h': 'שעה', '4h': '4 שעות', '24h': '24 שעות' };
 const TF_NAME: Record<string, string> = { '1m': 'דקה', '5m': '5 דק׳', '15m': '15 דק׳', '30m': '30 דק׳', '1h': 'שעה', '4h': '4 שעות', '1d': 'יום' };
@@ -48,7 +50,7 @@ export class TelegramBot {
   private weeklySentFor: number | null = null;
   private api: string;
 
-  constructor(private hub: MarketHub, private forecaster: Forecaster) {
+  constructor(private hub: MarketHub, private forecaster: Forecaster, private research?: ResearchEngine) {
     this.api = `${config.telegram.apiBase}/bot${config.telegram.token}`;
   }
 
@@ -67,6 +69,11 @@ export class TelegramBot {
       if (o.result === 'void') return;
       const s = this.forecaster.signals().find(x => x.id === o.forecastId);
       if (s && (s.pick || this.wants(s.horizon))) this.broadcast(this.outcomeText(s));
+    });
+    // אסטרטגיה מאושרת (רק אחרי אישור ידני): כניסה ויציאה
+    this.research?.on('forwardSignal', (st: StrategyRecord, t: ForwardTrade) => { if (st.status === 'active') this.broadcast(this.activeText(st, t)); });
+    this.research?.on('forwardClose', (st: StrategyRecord, t: ForwardTrade) => {
+      if (st.status === 'active') this.broadcast(`${t.result === 'tp' ? '✅' : t.result === 'sl' ? '❌' : '⌛'} <b>אסטרטגיה מאושרת v${st.version}</b> · ${t.dir === 1 ? 'LONG' : 'SHORT'}\nתוצאה: <b>${LRI(sgn(t.r ?? 0) + 'R')}</b> (${LRI(sgn(t.pnl ?? 0) + '$')} לאונקייה, אחרי עלויות)`);
     });
     this.hub.on('feed', (feed: string) => this.broadcast(feed.includes('PAXG')
       ? '⚠️ <b>מקור המחיר עבר ל-PAXG</b> (קירוב, הפרש של כ-20$ מהזהב). בעסקאות חדשות השתמשו במרחקי ה-SL/TP ולא במחירים.'
@@ -96,6 +103,7 @@ export class TelegramBot {
     const tf = HORIZON_TF[f.horizon].tf;
     const fails = f.pick ? f.waitReasons.map(w => FAIL[w.key]).filter(Boolean) : [];
     const lines = [
+      this.research?.active() ? '' : '🔬 <i>איתות מחקר — עדיין אין אסטרטגיה עם יתרון סטטיסטי מוכח (NO TRADE). נמדד וירטואלית.</i>',
       f.pick ? `⭐ <b>עסקת היום</b> — נבחרה אוטומטית כדי לעמוד במינימום של ${config.dailyPicks.length} עסקאות ביום` : '',
       `${f.direction === 'LONG' ? '🟢' : '🔴'} <b>${f.direction} · ${H_NAME[f.horizon]}</b>`,
       `${esc(st.instrument)} ${f2(f.price)} · איכות ${f.quality}/100`,
@@ -111,6 +119,19 @@ export class TelegramBot {
       this.link('#forecasts'),
     ];
     return lines.filter(l => l !== '').join('\n');
+  }
+
+  activeText(st: StrategyRecord, t: ForwardTrade) {
+    const risk = Math.abs(t.entry - t.sl), dir = t.dir === 1 ? 'LONG' : 'SHORT';
+    return [
+      `🏅 <b>אסטרטגיה מאושרת v${st.version}</b> · ${t.dir === 1 ? '🟢' : '🔴'} <b>${dir}</b> · ${st.def.tf}`,
+      `שילוב: ${esc(st.key)}`,
+      `כניסה: ${f2(t.entry)}`,
+      `SL: ${f2(t.sl)} · ${f2(risk)}$ ${t.dir === 1 ? 'מתחת' : 'מעל'}`,
+      `TP: ${f2(t.tp)} · ${f2(risk * st.def.rr)}$ ${t.dir === 1 ? 'מעל' : 'מתחת'}`,
+      `בבדיקה על נתונים חדשים: הצלחה ${st.test.winRate == null ? '—' : Math.round(st.test.winRate * 100) + '%'} (${st.test.n} עסקאות), תוחלת ${LRI(sgn(st.test.expectancy) + 'R')}`,
+      this.link('#lab'),
+    ].filter(Boolean).join('\n');
   }
 
   outcomeText(s: Signal) {
