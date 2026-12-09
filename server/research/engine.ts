@@ -251,7 +251,7 @@ export class ResearchEngine extends EventEmitter {
       if (this.stf) {
         this.progress = { phase: 'stf', done: 0, total: 3 };
         try {
-          const trail = config.trail.pips > 0 ? config.trail.pips * config.trail.pip : 0;
+          const trail = 0; // קידום כל 30 פיפס הוא הודעה בלבד — הסטופ זז רק ב-TP1
           const s = await runStfStudy(Object.fromEntries(TFS.map(tf => [tf, this.data[tf]!.candles])), this.stf.active(), costPerTrade(costs), trail, (d, t) => { this.progress = { phase: 'stf', done: d, total: t }; });
           this.stf.setStudy(s);
         } catch (e: any) { console.error('stf study', e.message); }

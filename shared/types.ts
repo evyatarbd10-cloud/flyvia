@@ -87,6 +87,8 @@ export interface Forecast {
   tps?: [number, number, number] | null;
   /** קידום סטופ בדולרים (נקבע ביצירה ולא משתנה): כל צעד כזה לטובה — הסטופ מתקדם צעד. בלי = אין */
   trailStep?: number;
+  /** true = כל trailStep רק הודעה; הסטופ זז לכניסה רק ב-TP1 */
+  trailNotify?: boolean;
   rr: number | null;
   factors: Factor[];
   waitReasons: Msg[];

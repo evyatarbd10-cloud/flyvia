@@ -91,6 +91,12 @@ export class TelegramBot {
       const dir = f.direction === 'LONG' ? 1 : -1, proxy = this.hub.status().isProxy;
       const pips = steps * config.trail.pips, reached = f.price + dir * f.trailStep * steps;
       const lock = (stop - f.price) * dir;
+      if (f.trailNotify) {
+        this.broadcast([`🟢 <b>+${pips} פיפס</b> · XAUUSD ${dir === 1 ? 'BUY' : 'SELL'} ${proxy ? '' : this.px(f.price)}${f.pick ? ' ⭐' : ''}`,
+          proxy ? `המחיר התקדם ${this.px(f.trailStep * steps)}$ לטובה` : `המחיר הגיע ל-${this.px(reached)}`,
+          `SL: ${proxy ? this.stopDist(f, stop) : this.px(stop)} (${Math.abs(lock) < 0.05 ? 'בכניסה' : 'ללא שינוי — זז רק ב-TP1'})`].join('\n'));
+        return;
+      }
       this.broadcast([`🟢 <b>+${pips} פיפס</b> · XAUUSD ${dir === 1 ? 'BUY' : 'SELL'} ${proxy ? '' : this.px(f.price)}${f.pick ? ' ⭐' : ''}`,
         proxy ? `המחיר התקדם ${this.px(f.trailStep * steps)}$ לטובה` : `המחיר הגיע ל-${this.px(reached)}`,
         `➡️ קדמו SL ל-${proxy ? this.stopDist(f, stop) : this.px(stop)}${Math.abs(lock) < 0.05 ? ' (כניסה — בלי סיכון)' : lock > 0 ? ` (נעילת +${Math.round(lock / config.trail.pip)} פיפס)` : ''}`].join('\n'));
@@ -170,7 +176,7 @@ export class TelegramBot {
       '¶',
       ...this.methodLines(f),
       f.tps ? '<i>שליש בכל TP · אחרי TP1 הזיזו את הסטופ לכניסה</i>' : '',
-      f.trailStep ? `<i>קידום סטופ: כל ${config.trail.pips} פיפס לטובה הסטופ מתקדם — +${config.trail.pips} → כניסה, +${config.trail.pips * 2} → +${config.trail.pips}… (הודעה בכל שלב)</i>` : '',
+      f.trailStep && f.trailNotify ? `<i>עדכון כל ${config.trail.pips} פיפס לטובה (הודעה בלבד — הסטופ לא זז עד TP1)</i>` : f.trailStep ? `<i>קידום סטופ: כל ${config.trail.pips} פיפס לטובה הסטופ מתקדם — +${config.trail.pips} → כניסה, +${config.trail.pips * 2} → +${config.trail.pips}… (הודעה בכל שלב)</i>` : '',
       f.pick && fails.length ? `⚠️ לא עברה: ${fails.join(', ')} — שקלו סיכון קטן יותר` : '',
       f.stf ? `🛡 <b>Smart Filter${config.stf.mode === 'monitor' ? ' (מעקב בלבד)' : ''}:</b> ${f.stf.decision === 'APPROVED' ? 'מאושר' : f.stf.decision === 'WAITING' ? 'היה ממתין' : 'היה נפסל'} · ציון ${f.stf.score}/100 · מצב שוק: ${REGIME_NAME[f.stf.regime] ?? f.stf.regime}${f.stf.decision !== 'APPROVED' && [...f.stf.fails, ...f.stf.waits].length ? ` · ${[...f.stf.fails, ...f.stf.waits].map(x => CK_NAME[x] ?? x).join(', ')}` : ''}${f.stf.waitedBars ? ` · נכנס אחרי המתנה של ${f.stf.waitedBars} נרות` : ''}` : '',
       config.autoDemo.enabled ? '<i>נפתחה בחשבון הדמו האוטומטי (סיכון ' + config.autoDemo.riskPct + '%)</i>' : '',

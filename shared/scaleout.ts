@@ -25,12 +25,14 @@ export interface ScaleState {
   trail: number;
   /** כמה שלבי קידום הושגו */
   steps: number;
+  /** false = שלבי 30 הפיפס רק נספרים להודעה, הסטופ לא זז (הסטופ זז רק ב-TP1). חסר = הכלל הישן (הסטופ מתקדם) */
+  trailMove?: boolean;
   /** 'sl' = נסגרה בסטופ (כולל Break-even אחרי יעד), 'tp' = כל שלושת היעדים */
   closedBy: 'sl' | 'tp' | 'time' | null;
 }
 
-export function scaleStart(dir: 1 | -1, entry: number, sl: number, tps: [number, number, number], trail = 0): ScaleState {
-  return { dir, entry, tps, stop: sl, hits: 0, realized: 0, done: false, exit: null, closedBy: null, trail, steps: 0 };
+export function scaleStart(dir: 1 | -1, entry: number, sl: number, tps: [number, number, number], trail = 0, trailMove = true): ScaleState {
+  return { dir, entry, tps, stop: sl, hits: 0, realized: 0, done: false, exit: null, closedBy: null, trail, steps: 0, trailMove };
 }
 
 const remaining = (s: ScaleState) => 1 - s.hits * TP_SHARE;
@@ -59,7 +61,7 @@ export function scaleStep(s: ScaleState, high: number, low: number): number {
   if (s.trail > 0) {
     const fav = s.dir === 1 ? high - s.entry : s.entry - low;
     const n = Math.floor(fav / s.trail + 1e-9);
-    if (n > s.steps) { s.steps = n; better(s.entry + s.dir * s.trail * (n - 1)); }
+    if (n > s.steps) { s.steps = n; if (s.trailMove !== false) better(s.entry + s.dir * s.trail * (n - 1)); }
   }
   // הסטופ זז בנר הזה ואותו נר נגע בו — הסדר בתוך הנר לא ידוע, ולכן סוגרים (שמרני)
   if (s.stop !== before && touched(s.stop)) closeRest(s, s.stop, 'sl');

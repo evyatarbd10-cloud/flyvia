@@ -194,7 +194,7 @@ export class Forecaster extends EventEmitter {
       let result: ForecastOutcome['result'] | null = null, exitPrice = 0, exitTime = 0;
       if (f.tps) {
         // שלושה יעדים: שליש בכל יעד, סטופ לכניסה אחרי TP1. pnlR = הרווח המשוקלל של כל החלקים
-        const S = scaleStart(dir, entry, f.sl, f.tps, f.trailStep ?? 0);
+        const S = scaleStart(dir, entry, f.sl, f.tps, f.trailStep ?? 0, !f.trailNotify);
         for (const k of after) {
           scaleStep(S, k.high, k.low);
           if (S.done) { exitTime = k.time; break; }
@@ -213,7 +213,7 @@ export class Forecaster extends EventEmitter {
         this.tpSeen.delete(f.id); this.stepSeen.delete(f.id);
         // רווח = לפחות TP1 הושג (שליש ממומש והסטופ בכניסה); הפסד = סטופ לפני TP1
         // רווח/הפסד לפי התוצאה בפועל: TP1 ומעלה, או סטופ מקודם שנסגר ברווח — רווח; סטופ בכניסה או מתחת — הפסד
-        result = scalePnl(S) > 0 ? 'tp' : 'sl';
+        result = S.hits >= 1 || scalePnl(S) > 0 ? 'tp' : 'sl'; // נגעה ב-TP1 = הצלחה
         const ex = excursion(after, f, exitTime);
         this.record({ id: newId(), forecastId: f.id, result, exitPrice: Math.round(S.exit! * 100) / 100, exitTime, pnlR: Math.round((scalePnl(S) / risk) * 100) / 100, tpHits: S.hits, ...(S.trail ? { steps: S.steps } : {}),
           mfe: ex.mfe, mae: ex.mae, mfeR: ex.mfeR, maeR: ex.maeR, ...(ex.wentAgainstFirst != null ? { wentAgainstFirst: ex.wentAgainstFirst } : {}) });
@@ -268,7 +268,7 @@ export class Forecaster extends EventEmitter {
 const tagOf = (r: StfRec): StfTag => ({ decision: r.decision, score: r.score, regime: r.regime, version: r.version, fails: r.fails, waits: r.waits, recId: r.id, ...(r.waitedBars ? { waitedBars: r.waitedBars } : {}) });
 
 /** קידום סטופ לעסקה חדשה (נקבע ברגע היצירה ולא משתנה אחר כך) */
-const trailOf = (f: Forecast) => f.direction !== 'WAIT' && config.trail.pips > 0 ? { trailStep: Math.round(config.trail.pips * config.trail.pip * 100) / 100 } : {};
+const trailOf = (f: Forecast) => f.direction !== 'WAIT' && config.trail.pips > 0 ? { trailStep: Math.round(config.trail.pips * config.trail.pip * 100) / 100, trailNotify: true } : {};
 
 /** חלקי תאריך באזור זמן נתון (wd: 0=ראשון) */
 function localParts(t: number, tz: string) {
