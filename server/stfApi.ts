@@ -28,7 +28,8 @@ export function stfRoutes(app: express.Express, stf: SmartFilter, forecaster: Fo
   app.get('/api/stf', (_req, res) => {
     const recs = stf.recs;
     const approved = recs.filter(r => r.decision === 'APPROVED' && r.forecastId);
-    const shadows = recs.filter(r => r.shadow);
+    // נפסלו: עסקאות וירטואליות, וגם עסקאות שבוצעו במצב מעקב למרות שהסינון היה פוסל (עם התוצאה האמיתית)
+    const shadows = recs.filter(r => r.shadow || (r.forecastId && r.decision !== 'APPROVED'));
     const withR = (xs: StfRec[]) => xs.map(r => ({ r, v: netOf(r) })).filter(x => x.v != null) as { r: StfRec; v: number }[];
     const A = withR(approved), S = withR(shadows);
     const rej = S.filter(x => x.r.decision === 'REJECTED'), exp = S.filter(x => x.r.decision === 'EXPIRED');
@@ -85,7 +86,7 @@ export function stfRoutes(app: express.Express, stf: SmartFilter, forecaster: Fo
       news: { ok: stf.news.ok, error: stf.news.error, enabled: !!config.stf.newsUrl, upcoming: stf.news.upcoming(48).slice(0, 12) },
       current: Object.fromEntries([...stf.last].map(([h, r]) => [h, { decision: stf.waiting.has(h) ? 'WAITING' : r.decision, score: r.score, regime: r.regime, checks: r.checks, components: r.components, at: r.at, netRR: r.netRR, costR: r.costR }])),
       waiting: [...stf.waiting].map(([h, w]) => ({ h, bars: w.bars, max: stf.active().params.maxWaitBars, rec: w.rec })),
-      approved: list(approved), rejected: list(recs.filter(r => r.shadow && r.decision === 'REJECTED')), expired: list(recs.filter(r => r.shadow && r.decision === 'EXPIRED')),
+      approved: list(approved), rejected: list(recs.filter(r => (r.shadow || r.forecastId) && r.decision === 'REJECTED')), expired: list(recs.filter(r => r.shadow && r.decision === 'EXPIRED')), mode: config.stf.mode,
       stats: {
         approved: agg(A.map(x => x.v)), approvedOpen: approved.length - A.length,
         rejected: { ...agg(rej.map(x => x.v)), saved: r2(-rej.filter(x => x.v <= 0).reduce((s, x) => s + x.v, 0)), missed: r2(rej.filter(x => x.v > 0).reduce((s, x) => s + x.v, 0)), open: shadows.filter(r => r.decision === 'REJECTED').length - rej.length },

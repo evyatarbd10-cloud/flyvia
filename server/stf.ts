@@ -215,6 +215,19 @@ export class SmartFilter extends EventEmitter {
   }
   pickCandidate(h: Horizon, f: Forecast) { return this.candFrom(h, f, 'pick'); }
 
+  /** מצב מעקב: העסקה כבר נפתחה (לפי המנוע). הסינון רק מדרג ורושם — והתוצאה האמיתית של העסקה מלמדת אם היה צודק */
+  observe(h: Horizon, f: Forecast, A: Analysis, H: Analysis | null, source: Candidate['source'], forecastId: string): StfRec | null {
+    if (!this.ready) return null;
+    const c = this.candFrom(h, f, source);
+    if (!c) return null;
+    const { r, alt } = this.run(c, this.ctx(h, A, H));
+    const rec = this.recOf(c, r, { alt, forecastId });
+    this.persist({ type: 'stf_rec', rec });
+    this.emit('changed');
+    return rec;
+  }
+  get monitor() { return config.stf.mode === 'monitor'; }
+
   /** ההזדמנות כבר לא רלוונטית: המחיר הגיע ל-TP1 או לסטופ מאז האיתות */
   private movedAway(c: Candidate): string | null {
     const cs = (this.hub.candles[HORIZON_TF[c.horizon].tf] || []).filter(k => k.time > c.time);
@@ -310,6 +323,7 @@ export class SmartFilter extends EventEmitter {
   }
   checkHalt() {
     if (!this.ready) return;
+    if (this.monitor) { if (this.halt.active) this.persist({ type: 'stf_resume', at: Date.now() / 1000, auto: true }); return; } // מעקב בלבד — לא עוצרים
     const now = Date.now() / 1000, L = config.stf;
     if (this.halt.active && this.halt.until && now >= this.halt.until) { this.persist({ type: 'stf_resume', at: now, auto: true }); this.emit('resume', 'auto'); }
     if (this.halt.active) return;

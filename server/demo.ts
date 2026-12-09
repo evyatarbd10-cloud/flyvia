@@ -1,7 +1,8 @@
 /* חשבון דמו — כסף וירטואלי בלבד. אין שום חיבור לכסף אמיתי.
    כל פעולה נשמרת כאירוע append-only; מצב החשבון מחושב מחדש מהאירועים, כך שאי אפשר "לתקן" עסקה בדיעבד. */
 import { EventEmitter } from 'node:events';
-import type { Candle, Forecast, Horizon } from '../shared/types';
+import type { Candle, Forecast, Horizon, StoredForecast } from '../shared/types';
+import { config } from './config';
 import { DEFAULT_SPEC, pnlUsd } from '../shared/risk';
 import type { MarketHub } from './market';
 import type { Forecaster } from './forecaster';
@@ -18,7 +19,9 @@ export interface Position {
   openedAt: number; reason: string; horizon: Horizon | null; supporting: string[]; forecastDirection: string | null; commission: number;
   /** מקור המחירים בזמן הפתיחה */ feed?: string;
 }
-export interface ClosedTrade extends Position { exit: number; closedAt: number; closeReason: 'sl' | 'tp' | 'manual' | 'feed'; pnl: number }
+export interface ClosedTrade extends Position { exit: number; closedAt: number; closeReason: 'sl' | 'tp' | 'manual' | 'feed' | 'sync'; pnl: number }
+/** חשבון הדמו האוטומטי: כל עסקה שהמערכת שולחת נפתחת בו בזמן אמת */
+export const AUTO = 'auto';
 
 interface Account {
   id: string; clientId: string; createdAt: number; initial: number; settings: Settings;
@@ -29,7 +32,8 @@ type Ev = { type: 'account_open'; accountId: string; initial: number }
   | { type: 'settings'; accountId: string; settings: Settings }
   | { type: 'order_open'; accountId: string; position: Position }
   | { type: 'order_close'; accountId: string; positionId: string; exit: number; closedAt: number; closeReason: ClosedTrade['closeReason']; pnl: number }
-  | { type: 'order_rejected'; accountId: string; reason: string; time: number; p?: Record<string, number | string> };
+  | { type: 'order_rejected'; accountId: string; reason: string; time: number; p?: Record<string, number | string> }
+  | { type: 'order_modify'; accountId: string; positionId: string; sl: number; time: number };
 
 const dayKey = (t: number) => Math.floor(t / 86400);
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -40,7 +44,8 @@ export class DemoService extends EventEmitter {
   constructor(private hub: MarketHub, private forecaster: Forecaster) { super(); }
 
   async init() {
-    for (const r of await store.load('demo_events')) if (r.client_id !== 'research') this.apply(r.client_id as string, r.payload as Ev, r.created_at);
+    for (const r of await store.load('demo_events')) if (r.client_id !== 'research' && r.client_id !== 'stf') this.apply(r.client_id as string, r.payload as Ev, r.created_at);
+    if (config.autoDemo.enabled) await this.autoAccount();
     this.hub.on('tick', () => this.checkStops());
     // גם בין עדכוני מחיר: נר דקה שנגע ב-SL/TP (חשוב לספק שמתעדכן כל כמה דקות)
     this.hub.on('closed', (tf: string, k: Candle) => { if (tf === '1m') this.checkCandle(k); });
@@ -67,6 +72,7 @@ export class DemoService extends EventEmitter {
     if (e.type === 'settings') a.settings = e.settings;
     else if (e.type === 'order_open') a.positions.push(e.position);
     else if (e.type === 'order_rejected') a.rejected.push({ time: e.time, reason: e.reason, p: e.p });
+    else if (e.type === 'order_modify') { const p = a.positions.find(x => x.id === e.positionId); if (p) p.sl = e.sl; }
     else if (e.type === 'order_close') {
       const i = a.positions.findIndex(p => p.id === e.positionId);
       if (i < 0) return;
@@ -157,6 +163,59 @@ export class DemoService extends EventEmitter {
   async reset(clientId: string) {
     await this.record(clientId, { type: 'account_open', accountId: newId(), initial: 10000 });
   }
+
+  /* ───── חשבון דמו אוטומטי ─────
+     כל עסקה של המערכת נפתחת כאן בזמן אמת, במחיר החי (Ask/Bid + החלקה), עם עמלה.
+     שלושה יעדים = שלוש פוזיציות של שליש; אחרי TP1 / קידום סטופ — הסטופ של היתרה מתקדם (רק לטובה).
+     סיכון קבוע: autoDemo.riskPct מההון לכל עסקה — לא גדל אחרי הפסדים ולא בגלל ציון. */
+  private async autoAccount() {
+    const a = await this.account(AUTO);
+    const want: Settings = { ...a.settings, maxRiskPct: config.autoDemo.riskPct, dailyLossPct: 100, maxTradesPerDay: 100000 };
+    if (JSON.stringify(want) !== JSON.stringify(a.settings)) await this.record(AUTO, { type: 'settings', accountId: a.id, settings: want });
+    return this.accounts.get(AUTO)!;
+  }
+  private autoParts(a: Account, f: StoredForecast) { return a.positions.filter(p => p.reason.startsWith(`auto:${f.id}:`)); }
+
+  async autoTrade(f: StoredForecast) {
+    if (!config.autoDemo.enabled || f.direction === 'WAIT' || f.sl == null) return;
+    const a = await this.autoAccount();
+    const t = this.hub.tick, s = a.settings;
+    const reject = (code: string, p: Record<string, number | string> = {}) => this.record(AUTO, { type: 'order_rejected', accountId: a.id, reason: code, time: Date.now() / 1000, p: { ...p, f: f.id, h: f.horizon } });
+    if (!t || !this.hub.isLive()) return reject('e.noLivePrice');
+    const side = f.direction === 'LONG' ? 'buy' : 'sell', dir = side === 'buy' ? 1 : -1;
+    const entry = side === 'buy' ? t.ask + s.slippage : t.bid - s.slippage;
+    const dist = (entry - f.sl) * dir;
+    if (!(dist > 0)) return reject('e.badSl');
+    const balance = a.initial + a.closed.reduce((x, c) => x + c.pnl, 0), equity = balance + this.floating(a);
+    const riskMoney = equity * config.autoDemo.riskPct / 100;
+    const perLot = dist * s.contractSize + s.commissionPerLot;
+    const tps = (f.tps ?? [f.tp!]).filter(x => x != null && (x - entry) * dir > 0);
+    if (!tps.length) return reject('e.badTp');
+    // גודל: סה״כ הסיכון של כל החלקים ≤ אחוז הסיכון. אם שליש קטן מהמינימום — פוזיציה אחת ליעד האמצעי
+    let part = Math.floor(riskMoney / tps.length / perLot / DEFAULT_SPEC.lotStep + 1e-9) * DEFAULT_SPEC.lotStep;
+    let targets = tps;
+    if (part < DEFAULT_SPEC.minLot) { targets = [tps[Math.min(1, tps.length - 1)]]; part = Math.floor(riskMoney / perLot / DEFAULT_SPEC.lotStep + 1e-9) * DEFAULT_SPEC.lotStep; }
+    if (part < DEFAULT_SPEC.minLot) return reject('e.tooSmall', { risk: r2(riskMoney), need: r2(perLot * DEFAULT_SPEC.minLot) });
+    for (const [i, tp] of targets.entries())
+      await this.open(AUTO, { side, lots: r2(part), sl: f.sl, tp, horizon: f.horizon, reason: `auto:${f.id}:${targets.length === 1 ? 2 : i + 1}` });
+  }
+  /** קידום סטופ ליתרת הפוזיציות של העסקה (אחרי TP1 / כל 30 פיפס) — רק לטובה */
+  async autoModify(f: StoredForecast, stop: number) {
+    const a = this.accounts.get(AUTO); if (!a) return;
+    for (const p of this.autoParts(a, f)) {
+      const better = p.side === 'buy' ? stop > p.sl : stop < p.sl;
+      if (better) await this.record(AUTO, { type: 'order_modify', accountId: a.id, positionId: p.id, sl: r2(stop), time: Date.now() / 1000 });
+    }
+  }
+  /** העסקה במערכת הסתיימה — חלקים שנשארו פתוחים בחשבון (הבדל קטן בין מחיר חי לנרות) נסגרים במחיר השוק */
+  async autoSync(forecastId: string) {
+    const a = this.accounts.get(AUTO); if (!a) return;
+    for (const p of a.positions.filter(x => x.reason.startsWith(`auto:${forecastId}:`))) await this.close(AUTO, p.id, 'sync');
+  }
+  autoSummary() { return this.summary(AUTO); }
+  autoJournal() { return this.journal(AUTO); }
+  autoClosed() { return this.accounts.get(AUTO)?.closed ?? []; }
+  autoOpen() { return this.accounts.get(AUTO)?.positions ?? []; }
 
   /** פתיחת עסקת דמו — עם כל בדיקות הסיכון. מחזיר שגיאה עם קוד אם נחסם */
   async open(clientId: string, req: { side: 'buy' | 'sell'; lots: number; sl: number; tp?: number | null; reason?: string; horizon?: Horizon | null }) {

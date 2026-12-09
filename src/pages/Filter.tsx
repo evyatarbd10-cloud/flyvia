@@ -22,6 +22,7 @@ export function FilterPage() {
       <div className="rounded-xl border border-gold-500/30 bg-gold-500/5 p-3 text-sm text-ink-200">
         <p>{t('sf.intro')}</p>
         <p className="mt-1 text-xs text-gold-300">{t('sf.version', { v: s.active.id, thr: P.threshold })}</p>
+        {s.mode === 'monitor' && <p className="mt-1 text-xs text-sky-300">{t('sf.monitor')}</p>}
       </div>
 
       <HaltBanner s={s} onDone={reload} />

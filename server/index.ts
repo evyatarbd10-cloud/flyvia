@@ -10,6 +10,7 @@ import { config, servicesStatus } from './config';
 import { MarketHub } from './market';
 import { Forecaster } from './forecaster';
 import { DemoService } from './demo';
+import { costPerTrade } from '../shared/research/backtest';
 import { store } from './store';
 import { oandaProvider } from './providers/oanda';
 import { binanceProvider } from './providers/binance';
@@ -90,6 +91,39 @@ app.get('/api/signals', (req, res) => {
 });
 
 app.get('/api/demo', needClient, wrap(async (req, res) => res.json(await demo.summary(clientOf(req)!))));
+/** חשבון הדמו האוטומטי: כל עסקאות המערכת, בזמן אמת. מקובץ לפי עסקה (3 חלקים = עסקה אחת) */
+app.get('/api/demo/auto', wrap(async (_req, res) => {
+  const sum = await demo.autoSummary();
+  const byF = new Map(forecaster.history.map(f => [f.id, f] as const));
+  const trades = new Map<string, any>();
+  const fid = (r: string) => r.split(':')[1];
+  for (const p of [...demo.autoClosed(), ...demo.autoOpen()] as any[]) {
+    const id = fid(p.reason); if (!id) continue;
+    const f = byF.get(id);
+    const t = trades.get(id) ?? { id, horizon: p.horizon, side: p.side, openedAt: p.openedAt, closedAt: 0, entry: p.entry, sl: f?.sl ?? p.sl, tps: f?.tps ?? null, lots: 0, parts: 0, open: 0, pnl: 0, reasons: [] as string[], pick: !!f?.pick, stf: f?.stf ?? null };
+    t.lots += p.lots; t.parts++;
+    if (p.exit != null) { t.pnl += p.pnl; t.closedAt = Math.max(t.closedAt, p.closedAt); t.reasons.push(p.closeReason); } else t.open++;
+    trades.set(id, t);
+  }
+  const list = [...trades.values()].map(t => ({ ...t, lots: Math.round(t.lots * 100) / 100, pnl: Math.round(t.pnl * 100) / 100 })).sort((a, b) => b.openedAt - a.openedAt);
+  const closed = list.filter(t => !t.open);
+  const grp = (k: (t: any) => string) => { const m = new Map<string, number[]>(); for (const t of closed) m.set(k(t), [...(m.get(k(t)) || []), t.pnl]); return [...m].map(([key, xs]) => ({ key, n: xs.length, wins: xs.filter(x => x > 0).length, pnl: Math.round(xs.reduce((s, x) => s + x, 0) * 100) / 100 })); };
+  const wins = closed.filter(t => t.pnl > 0), losses = closed.filter(t => t.pnl <= 0);
+  const gw = wins.reduce((s, t) => s + t.pnl, 0), gl = -losses.reduce((s, t) => s + t.pnl, 0);
+  // עקומת הון: לפי סדר סגירה
+  let eq = sum.initial; const curve = [...closed].sort((a, b) => a.closedAt - b.closedAt).map(t => ({ t: t.closedAt, eq: Math.round((eq += t.pnl) * 100) / 100 }));
+  let peak = sum.initial, dd = 0; for (const c of curve) { peak = Math.max(peak, c.eq); dd = Math.max(dd, (peak - c.eq) / peak); }
+  res.json({
+    enabled: config.autoDemo.enabled, riskPct: config.autoDemo.riskPct, stfMode: config.stf.mode, costPerTrade: costPerTrade(config.research.costs),
+    account: sum, trades: list.slice(0, 200), curve,
+    stats: { n: closed.length, open: list.length - closed.length, wins: wins.length, winRate: closed.length ? wins.length / closed.length : null, pnl: Math.round((gw - gl) * 100) / 100,
+      pf: gl > 0 ? Math.round(gw / gl * 100) / 100 : null, avgWin: wins.length ? Math.round(gw / wins.length * 100) / 100 : null, avgLoss: losses.length ? Math.round(gl / losses.length * 100) / 100 : null,
+      ret: (sum.balance - sum.initial) / sum.initial, maxDD: Math.round(dd * 10000) / 10000 },
+    byHorizon: grp(t => (t.pick ? 'pick:' : '') + t.horizon),
+    byStf: grp(t => t.stf?.decision ?? 'none'),
+    rejected: sum.rejected,
+  });
+}));
 app.get('/api/demo/journal', needClient, wrap(async (req, res) => res.json(await demo.journal(clientOf(req)!))));
 app.post('/api/demo/orders', needClient, wrap(async (req, res) => {
   const b = req.body || {};
@@ -136,7 +170,12 @@ forecaster.on('forecasts', () => broadcast({ type: 'forecasts' }));
 forecaster.on('outcome', () => broadcast({ type: 'outcome' }));
 research.on('changed', () => broadcast({ type: 'research' }));
 stf.on('changed', () => broadcast({ type: 'stf' }));
-demo.on('changed', (clientId: string) => { for (const [ws, id] of clients) if (id === clientId) send(ws, { type: 'demo' }); });
+// כל עסקה שהמערכת שולחת — נפתחת בחשבון הדמו האוטומטי בזמן אמת
+forecaster.on('signal', f => { demo.autoTrade(f).catch(e => console.error('auto demo', e.message)); });
+forecaster.on('tpHit', (f, _h, stop) => { demo.autoModify(f, stop).catch(() => {}); });
+forecaster.on('trail', (f, _s, stop) => { demo.autoModify(f, stop).catch(() => {}); });
+forecaster.on('outcome', o => { if (o.result !== 'void') setTimeout(() => demo.autoSync(o.forecastId).catch(() => {}), 5000); });
+demo.on('changed', (clientId: string) => { if (clientId === 'auto') broadcast({ type: 'demo-auto' }); for (const [ws, id] of clients) if (id === clientId) send(ws, { type: 'demo' }); });
 // עדכון רווח צף בחשבונות דמו עם פוזיציות פתוחות
 setInterval(() => { for (const [ws, id] of clients) if (id) send(ws, { type: 'demo-tick' }); }, 3000);
 

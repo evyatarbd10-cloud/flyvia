@@ -71,7 +71,7 @@ export class Forecaster extends EventEmitter {
     if (!cands.length) return;
     let best: Forecast | null = null, tag: StfTag | undefined, rec: StfRec | null = null;
     for (const c of cands.sort((a, b) => b.rank - a.rank)) {
-      if (!this.stf) { best = c.f; break; }
+      if (!this.stf || this.stf.monitor) { best = c.f; break; }
       // גם עסקת היום עוברת את Smart Trade Filter. אם אף מועמד לא מאושר — אין עסקה היום (לא מאלצים)
       const { tf, htf } = HORIZON_TF[c.f.horizon];
       const cand = this.stf.pickCandidate(c.f.horizon, c.f);
@@ -85,6 +85,7 @@ export class Forecaster extends EventEmitter {
     try { stored.snapshot = buildSnapshot(this.hub, stored); } catch (e: any) { console.error('snapshot', e.message); }
     this.history.push(stored);
     if (rec) this.stf!.attachForecast(rec, stored.id);
+    else if (this.stf?.monitor) { const { tf, htf } = HORIZON_TF[best.horizon]; const A = this.hub.analyses[tf]; if (A) { const r = this.stf.observe(best.horizon, best, A, this.hub.analyses[htf] ?? null, 'pick', stored.id); if (r) stored.stf = tagOf(r); } }
     store.append('forecasts', { id: stored.id, created_at: new Date(best.createdAt * 1000).toISOString(), payload: { ...best, feed, pick: true, ...trailOf(best), ...(tag ? { stf: tag } : {}), snapshot: stored.snapshot } })
       .catch(e => console.error('store pick', e.message));
     this.emit('signal', stored);
@@ -105,27 +106,30 @@ export class Forecaster extends EventEmitter {
       else if (!A || !B) f = blockedForecast(h, 'w.noData', price);
       else f = makeForecast(h, A, B);
       // Smart Trade Filter: בכל נר חדש של הטווח הראשי — האיתות נבדק, ורק עסקה מאושרת נשמרת ונשלחת
-      if (this.stf && st.connected && st.marketOpen && A && B && tf === a && this.lastBar[h] !== A.time) {
+      if (this.stf && !this.stf.monitor && st.connected && st.marketOpen && A && B && tf === a && this.lastBar[h] !== A.time) {
         this.lastBar[h] = A.time;
         const ok = this.stf.onBar(h, A, B, this.laneBusy(h));
         if (ok) this.openTrade(ok.f, ok.rec, st.feed);
       }
       const last = this.stf?.last.get(h);
-      if (last && f.direction !== 'WAIT' || (last && this.stf?.waiting.has(h))) f = { ...f, stf: { decision: this.stf!.waiting.has(h) ? 'WAITING' : last!.decision, score: last!.score, regime: last!.regime.regime, version: last!.version, fails: last!.fails, waits: last!.waits } };
+      if (!this.stf?.monitor && (last && f.direction !== 'WAIT' || (last && this.stf?.waiting.has(h)))) f = { ...f, stf: { decision: this.stf!.waiting.has(h) ? 'WAITING' : last!.decision, score: last!.score, regime: last!.regime.regime, version: last!.version, fails: last!.fails, waits: last!.waits } };
       const prev = this.current[h];
       if (prev && sig(prev) === sig(f) && prev.time === f.time) continue;
       this.current[h] = f;
       changed = true;
       // שומרים רק תחזיות שנוצרו מנתונים חיים, ורק כשהתוכן השתנה
       // עם Smart Trade Filter: עסקאות נפתחות רק דרך openTrade. כאן נשמרות רק תחזיות WAIT (לתיעוד)
-      if (st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h] && (!this.stf || f.direction === 'WAIT')) {
+      if (st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h] && (!this.stf || this.stf.monitor || f.direction === 'WAIT')) {
         this.lastSig[h] = sig(f);
         const stored: StoredForecast = { ...f, id: newId(), feed: st.feed, ...trailOf(f) };
         // צילום מצב מלא רק לעסקאות (לא ל-WAIT) — נשמר פעם אחת ולא מחושב מחדש
         if (f.direction !== 'WAIT') { try { stored.snapshot = buildSnapshot(this.hub, stored); } catch (e: any) { console.error('snapshot', e.message); } }
         this.history.push(stored);
-        if (f.direction !== 'WAIT' && this.signals().some(s => s.id === stored.id)) this.emit('signal', stored);
-        store.append('forecasts', { id: stored.id, created_at: new Date(f.createdAt * 1000).toISOString(), payload: { ...f, feed: st.feed, ...trailOf(f), ...(stored.snapshot ? { snapshot: stored.snapshot } : {}) } })
+        const isSignal = f.direction !== 'WAIT' && this.signals().some(s => s.id === stored.id);
+        // מצב מעקב: העסקה נפתחת כרגיל, ו-Smart Filter רושם מה היה מחליט
+        if (isSignal && this.stf?.monitor && A) { const r = this.stf.observe(h, f, A, B ?? null, 'engine', stored.id); if (r) { stored.stf = tagOf(r); this.current[h] = { ...f, stf: stored.stf }; } }
+        if (isSignal) this.emit('signal', stored);
+        store.append('forecasts', { id: stored.id, created_at: new Date(f.createdAt * 1000).toISOString(), payload: { ...f, feed: st.feed, ...trailOf(f), ...(stored.stf ? { stf: stored.stf } : {}), ...(stored.snapshot ? { snapshot: stored.snapshot } : {}) } })
           .catch(e => console.error('store forecast', e.message));
       }
     }

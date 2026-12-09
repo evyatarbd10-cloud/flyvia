@@ -40,6 +40,7 @@ export function weekStartTz(t: number, tz: string) {
 const timeStr = (t: number, tz: string, withDate = false) => new Date(t * 1000).toLocaleString('he-IL', { timeZone: tz, hour: '2-digit', minute: '2-digit', ...(withDate ? { day: '2-digit', month: '2-digit' } : {}) });
 
 const REGIME_NAME: Record<string, string> = { up: 'מגמה עולה', down: 'מגמה יורדת', range: 'דשדוש', highVol: 'תנודתיות גבוהה', lowVol: 'תנודתיות נמוכה', reversal: 'שינוי מגמה אפשרי', unclear: 'לא ברור' };
+const CK_NAME: Record<string, string> = { halt: 'עצירת מסחר', data: 'נתונים', spread: 'מרווח', candle: 'נר לא סגור', news: 'חדשות', late: 'כניסה מאוחרת', counter: 'נגד המגמה', range: 'דשדוש', fakeout: 'פריצת שווא', conflict: 'סתירות', room: 'אין מקום ליעד', volatility: 'תנודתיות', rr: 'סיכוי/סיכון', cost: 'עלויות', score: 'ציון נמוך' };
 const HALT_NAME: Record<string, string> = { dailyLoss: 'הגעה למגבלת ההפסד היומית', consecutive: 'רצף הפסדים', degraded: 'הידרדרות בביצועים' };
 
 export class TelegramBot {
@@ -171,7 +172,8 @@ export class TelegramBot {
       f.tps ? '<i>שליש בכל TP · אחרי TP1 הזיזו את הסטופ לכניסה</i>' : '',
       f.trailStep ? `<i>קידום סטופ: כל ${config.trail.pips} פיפס לטובה הסטופ מתקדם — +${config.trail.pips} → כניסה, +${config.trail.pips * 2} → +${config.trail.pips}… (הודעה בכל שלב)</i>` : '',
       f.pick && fails.length ? `⚠️ לא עברה: ${fails.join(', ')} — שקלו סיכון קטן יותר` : '',
-      f.stf ? `🛡 <b>Smart Filter:</b> מאושר · ציון ${f.stf.score}/100 · מצב שוק: ${REGIME_NAME[f.stf.regime] ?? f.stf.regime}${f.stf.waitedBars ? ` · נכנס אחרי המתנה של ${f.stf.waitedBars} נרות` : ''}` : '',
+      f.stf ? `🛡 <b>Smart Filter${config.stf.mode === 'monitor' ? ' (מעקב בלבד)' : ''}:</b> ${f.stf.decision === 'APPROVED' ? 'מאושר' : f.stf.decision === 'WAITING' ? 'היה ממתין' : 'היה נפסל'} · ציון ${f.stf.score}/100 · מצב שוק: ${REGIME_NAME[f.stf.regime] ?? f.stf.regime}${f.stf.decision !== 'APPROVED' && [...f.stf.fails, ...f.stf.waits].length ? ` · ${[...f.stf.fails, ...f.stf.waits].map(x => CK_NAME[x] ?? x).join(', ')}` : ''}${f.stf.waitedBars ? ` · נכנס אחרי המתנה של ${f.stf.waitedBars} נרות` : ''}` : '',
+      config.autoDemo.enabled ? '<i>נפתחה בחשבון הדמו האוטומטי (סיכון ' + config.autoDemo.riskPct + '%)</i>' : '',
       this.research?.active() ? '' : '🔬 <i>איתות מחקר — אין עדיין יתרון סטטיסטי מוכח</i>',
       this.link('#forecasts'),
     ];

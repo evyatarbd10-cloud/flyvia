@@ -7,6 +7,7 @@ import { join } from 'node:path';
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'stf-'));
 process.env.SUPABASE_URL = '';
 process.env.STF_NEWS_URL = 'off';
+process.env.STF_MODE = 'enforce'; // בדיקות האכיפה (במצב מעקב אין עצירה)
 const { analyze } = await import('../shared/analysis');
 const { SmartFilter } = await import('../server/stf');
 const { synth } = await import('./helpers');

@@ -32,7 +32,11 @@ export const config = {
   trail: { pips: num('TRAIL_PIPS', 30), pip: num('PIP_SIZE', 0.1) },
   adminToken: env('ADMIN_TOKEN'),
   /** Smart Trade Filter: מגבלות עצירה (ב-R נטו של עסקאות המנוע) ולוח שנה כלכלי */
+  /** חשבון דמו אוטומטי: כל עסקה שהמערכת שולחת נפתחת בו בזמן אמת. AUTO_DEMO=off לכיבוי */
+  autoDemo: { enabled: (env('AUTO_DEMO') || 'on').toLowerCase() !== 'off', riskPct: Math.min(5, Math.max(0.1, num('AUTO_DEMO_RISK_PCT', 1))) },
   stf: {
+    /** monitor = מעקב בלבד: כל עסקאות המנוע נפתחות, והסינון רק מדרג ורושם (כדי ללמוד אם היה עוזר). enforce = רק עסקאות מאושרות */
+    mode: (env('STF_MODE') || 'monitor').toLowerCase() === 'enforce' ? 'enforce' as const : 'monitor' as const,
     newsUrl: (env('STF_NEWS_URL') || 'https://nfs.faireconomy.media/ff_calendar_thisweek.json').toLowerCase() === 'off' ? '' : (env('STF_NEWS_URL') || 'https://nfs.faireconomy.media/ff_calendar_thisweek.json'),
     maxDailyLossR: num('STF_MAX_DAILY_LOSS_R', 3),
     maxConsecLosses: num('STF_MAX_CONSEC_LOSSES', 4),
