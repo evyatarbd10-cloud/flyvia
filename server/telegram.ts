@@ -252,7 +252,9 @@ export class TelegramBot {
   private link(hash: string) { return config.publicUrl ? `\n🔗 ${config.publicUrl}/${hash}` : ''; }
 
   /* ───── שליחה ───── */
-  broadcast(text: string) { for (const c of this.chats) this.send(c, text); }
+  /** מופע פסיבי (יש מופע חדש יותר) לא שולח — אחרת כל הודעה מגיעה פעמיים */
+  active: () => boolean = () => true;
+  broadcast(text: string) { if (!this.active()) return; for (const c of this.chats) this.send(c, text); }
   send(chat: string, text: string) { this.queue.push({ chat, text }); this.drain(); }
   private async drain() {
     if (this.sending) return;
@@ -299,6 +301,7 @@ export class TelegramBot {
   /* ───── פקודות ───── */
   private async pollUpdates() {
     for (;;) {
+      if (!this.active()) { await new Promise(r => setTimeout(r, 30000)); continue; }
       try {
         const ups = await this.call('getUpdates', { offset: this.offset, timeout: 25, allowed_updates: ['message'] }, 35000);
         for (const u of ups) { this.offset = u.update_id + 1; if (u.message?.text) this.onMessage(String(u.message.chat.id), u.message.text.trim()); }

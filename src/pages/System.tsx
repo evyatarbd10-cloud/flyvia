@@ -25,6 +25,7 @@ function TelegramCard({ tg, onSent }: { tg: TelegramStatus; onSent: () => void }
         {row('tg.chats', tg.chats || t('sys.no'), tg.chats ? 'ok' : 'bad')}
         {row('tg.horizons', tg.horizons.map(h => t('h.' + h)).join(', '))}
         {row('tg.lastSent', <span className="num">{fmtTime(tg.lastSent, lang, true)}</span>)}
+        {(tg.others ?? 0) > 0 && row('tg.dupTitle', <><div>{t('tg.dup', { n: (tg.others ?? 0) + 1 })}</div>{tg.passive && <div className="text-[11px] text-ink-400">{t('tg.passive')}</div>}</>, 'bad')}
         {tg.lastError && row('sys.error', <>{tg.lastError}{tg.lastErrorAt ? <span className="num ms-1 text-ink-500">({fmtTime(tg.lastErrorAt, lang, true)})</span> : null}{ready && <div className="text-[11px] text-ink-400">{t('tg.transient')}</div>}</>, 'bad')}
       </>}
       <div className="mt-3 flex flex-wrap items-center gap-3">

@@ -1,4 +1,5 @@
 /* GOLD AI — שרת: API, WebSocket והגשת האתר */
+import { Lease } from './lease';
 import express from 'express';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
@@ -38,6 +39,8 @@ forecaster.stf = stf; research.stf = stf;
 stf.trades = () => forecaster.history.filter(f => f.direction !== 'WAIT' && f.sl != null).map(f => ({ f, o: forecaster.outcomes.get(f.id) ?? null }));
 stf.path = start => forecaster.pathFrom(start);
 const telegram = new TelegramBot(hub, forecaster, research, stf);
+const lease = new Lease();
+telegram.active = () => lease.leader;
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -56,7 +59,7 @@ const wrap = (fn: (req: express.Request, res: express.Response) => Promise<unkno
   (req, res) => { fn(req, res).catch(e => { console.error(e); res.status(500).json({ error: String(e?.message || e) }); }); };
 
 app.get('/api/status', (_req, res) => {
-  res.json({ market: hub.status(), tick: hub.tick, storage: { kind: store.kind, persistent: store.persistent, error: store.error }, services: servicesStatus(), telegram: telegram.status(), research: tradingMode(), serverTime: Date.now() / 1000 });
+  res.json({ market: hub.status(), tick: hub.tick, storage: { kind: store.kind, persistent: store.persistent, error: store.error }, services: servicesStatus(), telegram: { ...telegram.status(), others: lease.others, passive: !lease.leader }, instance: lease.status(), research: tradingMode(), serverTime: Date.now() / 1000 });
 });
 /** מצב מסחר: NO TRADE כל עוד אין אסטרטגיה שעברה את כל הבדיקות ואושרה ידנית */
 function tradingMode() {
@@ -182,6 +185,7 @@ setInterval(() => { for (const [ws, id] of clients) if (id) send(ws, { type: 'de
 async function main() {
   console.log(`GOLD AI · provider=${provider.name} (${provider.instrument}) · storage=${store.kind}`);
   server.listen(config.port, () => console.log(`listening on :${config.port}`));
+  await lease.start();
   await stf.init();
   await hub.start();
   await forecaster.init();

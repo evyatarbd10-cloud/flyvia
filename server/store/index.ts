@@ -16,7 +16,13 @@ export interface Store {
   append(table: Table, row: Row): Promise<void>;
   /** האם הטבלה קיימת ונגישה (בלי לסמן שגיאה כללית) */
   probe(table: Table): Promise<boolean>;
+  /** פעימות של מופעי השרת (נעילת מופע יחיד) מאז זמן נתון */
+  leases(sinceIso: string): Promise<Row[]>;
 }
+
+/** מופע שרת פסיבי (יש מופע חדש יותר שרץ במקביל) לא כותב לאחסון — כדי שלא ייווצרו עסקאות כפולות */
+export const writeGate = { ok: () => true };
+const LEASE = 'lease';
 
 function fileStore(): Store {
   const dir = config.dataDir;
@@ -29,7 +35,9 @@ function fileStore(): Store {
       } catch { return []; }
     },
     async probe() { return true; },
+    async leases() { return []; },
     async append(table, row) {
+      if (row.client_id !== LEASE && !writeGate.ok()) return;
       await mkdir(dir, { recursive: true });
       await appendFile(join(dir, `${table}.jsonl`), JSON.stringify(row) + '\n');
     },
@@ -56,7 +64,7 @@ function supabaseStore(): Store {
       const out: Row[] = [];
       try {
         for (let from = 0; ; from += 1000) {
-          const r = await fetch(`${url}/rest/v1/${table}?select=*&order=created_at.asc`, { headers: { ...headers, Range: `${from}-${from + 999}` } });
+          const r = await fetch(`${url}/rest/v1/${table}?select=*&order=created_at.asc${table === 'demo_events' ? `&or=(client_id.is.null,client_id.neq.${LEASE})` : ''}`, { headers: { ...headers, Range: `${from}-${from + 999}` } });
           if (!r.ok) throw new Error(`Supabase ${table}: HTTP ${r.status} — ${explain(r.status, await r.text())}`);
           const rows = await r.json();
           out.push(...rows);
@@ -72,7 +80,13 @@ function supabaseStore(): Store {
     async probe(table) {
       try { const r = await fetch(`${url}/rest/v1/${table}?select=id&limit=1`, { headers }); return r.ok; } catch { return false; }
     },
+    async leases(sinceIso) {
+      const r = await fetch(`${url}/rest/v1/demo_events?select=*&client_id=eq.${LEASE}&created_at=gte.${encodeURIComponent(sinceIso)}&order=created_at.asc`, { headers });
+      if (!r.ok) throw new Error(`lease: HTTP ${r.status}`);
+      return r.json();
+    },
     async append(table, row) {
+      if (row.client_id !== LEASE && !writeGate.ok()) return;
       let r: Response;
       try { r = await fetch(`${url}/rest/v1/${table}`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify(row) }); }
       catch (e: any) { s.error = `Supabase: ${e?.message || e}`; throw e; }
