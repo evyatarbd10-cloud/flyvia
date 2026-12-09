@@ -27,12 +27,14 @@ export interface ScaleState {
   steps: number;
   /** false = שלבי 30 הפיפס רק נספרים להודעה, הסטופ לא זז (הסטופ זז רק ב-TP1). חסר = הכלל הישן (הסטופ מתקדם) */
   trailMove?: boolean;
+  /** אחרי כמה יעדים הסטופ עובר לכניסה (1 = TP1, 2 = TP2). חסר = 1 */
+  beAt?: number;
   /** 'sl' = נסגרה בסטופ (כולל Break-even אחרי יעד), 'tp' = כל שלושת היעדים */
   closedBy: 'sl' | 'tp' | 'time' | null;
 }
 
-export function scaleStart(dir: 1 | -1, entry: number, sl: number, tps: [number, number, number], trail = 0, trailMove = true): ScaleState {
-  return { dir, entry, tps, stop: sl, hits: 0, realized: 0, done: false, exit: null, closedBy: null, trail, steps: 0, trailMove };
+export function scaleStart(dir: 1 | -1, entry: number, sl: number, tps: [number, number, number], trail = 0, trailMove = true, beAt = 1): ScaleState {
+  return { dir, entry, tps, stop: sl, hits: 0, realized: 0, done: false, exit: null, closedBy: null, trail, steps: 0, trailMove, beAt };
 }
 
 const remaining = (s: ScaleState) => 1 - s.hits * TP_SHARE;
@@ -56,7 +58,7 @@ export function scaleStep(s: ScaleState, high: number, low: number): number {
   if (s.hits === 3) { s.exit = s.tps[2]; s.closedBy = 'tp'; s.done = true; return got; }
   const before = s.stop;
   const better = (p: number) => { if ((p - s.stop) * s.dir > 0) s.stop = p; };
-  if (got && s.hits >= 1) better(s.entry);
+  if (got && s.hits >= (s.beAt ?? 1)) better(s.entry);
   // קידום סטופ לפי מרחק: כל שלב של `trail` דולר לטובה
   if (s.trail > 0) {
     const fav = s.dir === 1 ? high - s.entry : s.entry - low;

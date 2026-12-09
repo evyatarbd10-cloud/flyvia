@@ -3,7 +3,7 @@ import { fmt } from '../api';
 import { useI18n } from '../i18n';
 import { cx } from './ui';
 
-export function TpLadder({ tps, base: refPrice, long, proxy, hits, compact }: { tps: [number, number, number]; base: number; long: boolean; proxy: boolean; hits?: number | null; compact?: boolean }) {
+export function TpLadder({ tps, base: refPrice, long, proxy, hits, compact, beAt = 1 }: { tps: [number, number, number]; base: number; long: boolean; proxy: boolean; hits?: number | null; compact?: boolean; beAt?: number }) {
   const { t } = useI18n();
   return (
     <div>
@@ -19,7 +19,7 @@ export function TpLadder({ tps, base: refPrice, long, proxy, hits, compact }: { 
           );
         })}
       </div>
-      <p className="mt-1 text-[10px] text-ink-400">{t('tp3.note')}</p>
+      <p className="mt-1 text-[10px] text-ink-400">{t(beAt > 1 ? 'tp3.note2' : 'tp3.note', { n: beAt })}</p>
     </div>
   );
 }

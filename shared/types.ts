@@ -89,6 +89,8 @@ export interface Forecast {
   trailStep?: number;
   /** true = כל trailStep רק הודעה; הסטופ זז לכניסה רק ב-TP1 */
   trailNotify?: boolean;
+  /** אחרי איזה יעד הסטופ עובר לכניסה, והחל ממנו העסקה נספרת כהצלחה (1 = TP1, 2 = TP2). חסר = 1 (עסקאות ישנות) */
+  beAt?: number;
   rr: number | null;
   factors: Factor[];
   waitReasons: Msg[];

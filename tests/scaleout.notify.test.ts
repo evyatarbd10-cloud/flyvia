@@ -13,3 +13,16 @@ test('notify-only trail: 30-pip steps counted, stop stays until TP1', () => {
   scaleStep(S, 3785, 3778.5);             // back to entry → closed, still a profit
   assert.equal(S.done, true); assert.ok(scalePnl(S) > 0);
 });
+
+test('stop moves to entry only at TP2; TP1-only trade stopped at the original SL is a net loss', () => {
+  const S = scaleStart(1, 100, 90, [110, 120, 130], 3, false, 2);
+  scaleStep(S, 111, 105);                 // TP1: a third closed, stop unchanged
+  assert.equal(S.hits, 1); assert.equal(S.stop, 90);
+  scaleStep(S, 106, 89);                  // back to the original stop
+  assert.equal(S.done, true); assert.ok(scalePnl(S) < 0);
+  const W = scaleStart(1, 100, 90, [110, 120, 130], 3, false, 2);
+  scaleStep(W, 121, 105);                 // TP1 + TP2 → stop to entry
+  assert.equal(W.stop, 100);
+  scaleStep(W, 105, 99);                  // back to entry → still a profit
+  assert.ok(scalePnl(W) > 0);
+});

@@ -6,6 +6,7 @@
 import type { Candle, Horizon, TF } from '../../shared/types';
 import { analyze } from '../../shared/analysis';
 import { makePick } from '../../shared/forecast';
+import { config } from '../config';
 import { scaleExpire, scalePnl, scaleStart, scaleStep } from '../../shared/scaleout';
 import { CHECK_IDS, evaluate, REGIMES_STF, type CheckId, type RegimeWeights, type StfRegime, type StfVersion } from '../../shared/stf';
 import { METHODS, methodOf, type Method } from '../../shared/report';
@@ -86,7 +87,7 @@ async function replay(spec: typeof SPECS[number], candles: Candle[], V: StfVersi
     const f = p.f, dir = f.direction === 'LONG' ? 1 : -1;
     const res = evaluate({ source: 'engine', horizon: spec.horizon, tf: spec.tf, htf: H.tf, dir, price: f.price, time: f.time, entry: f.entry!, sl: f.sl!, tps: f.tps!, rr: f.rr ?? 0, score: f.score, quality: f.quality, factors: f.factors, legacyFails: f.waitReasons }, { now: closeT, A, H, candles: win, barComplete: true, mode: 'hist', cost }, V);
     // תוצאה: מהנר הבא, סטופ קודם בכל נר
-    const S = scaleStart(dir, f.price, f.sl!, f.tps!, trail);
+    const S = scaleStart(dir, f.price, f.sl!, f.tps!, trail, false, config.beAt);
     let j = i + 1;
     for (; j < candles.length && j <= i + MAX_HOLD; j++) { scaleStep(S, candles[j].high, candles[j].low); if (S.done) break; }
     if (!S.done) { j = Math.min(j, candles.length - 1); scaleExpire(S, candles[j].close); }

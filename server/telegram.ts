@@ -82,7 +82,7 @@ export class TelegramBot {
       if (!(f.pick || this.wants(f.horizon)) || !f.tps) return;
       const next = f.tps[hits], proxy = this.hub.status().isProxy;
       this.broadcast([`🎯 <b>TP${hits} הושג</b> · XAUUSD ${f.direction === 'LONG' ? 'BUY' : 'SELL'} ${proxy ? '' : this.px(f.price)}${f.pick ? ' ⭐' : ''}`,
-        `שליש נסגר${hits > 1 ? ' (עוד שליש)' : ''}. SL: ${proxy ? this.stopDist(f, stop) : this.px(stop)}${Math.abs(stop - f.price) < 0.05 ? ' (כניסה)' : ''}`,
+        `שליש נסגר${hits > 1 ? ' (עוד שליש)' : ''}. SL: ${proxy ? this.stopDist(f, stop) : this.px(stop)}${Math.abs(stop - f.price) < 0.05 ? ' (כניסה — הזיזו את הסטופ)' : hits < (f.beAt ?? 1) ? ` (ללא שינוי — זז לכניסה ב-TP${f.beAt})` : ''}`,
         `TP הבא: ${proxy ? this.px(Math.abs(next - f.price)) + '$ מהכניסה' : this.px(next)}`].join('\n'));
     });
     // קידום סטופ: הודעה בכל 30 פיפס לטובה
@@ -94,7 +94,7 @@ export class TelegramBot {
       if (f.trailNotify) {
         this.broadcast([`🟢 <b>+${pips} פיפס</b> · XAUUSD ${dir === 1 ? 'BUY' : 'SELL'} ${proxy ? '' : this.px(f.price)}${f.pick ? ' ⭐' : ''}`,
           proxy ? `המחיר התקדם ${this.px(f.trailStep * steps)}$ לטובה` : `המחיר הגיע ל-${this.px(reached)}`,
-          `SL: ${proxy ? this.stopDist(f, stop) : this.px(stop)} (${Math.abs(lock) < 0.05 ? 'בכניסה' : 'ללא שינוי — זז רק ב-TP1'})`].join('\n'));
+          `SL: ${proxy ? this.stopDist(f, stop) : this.px(stop)} (${Math.abs(lock) < 0.05 ? 'בכניסה' : `ללא שינוי — זז רק ב-TP${f.beAt ?? 1}`})`].join('\n'));
         return;
       }
       this.broadcast([`🟢 <b>+${pips} פיפס</b> · XAUUSD ${dir === 1 ? 'BUY' : 'SELL'} ${proxy ? '' : this.px(f.price)}${f.pick ? ' ⭐' : ''}`,
@@ -175,8 +175,8 @@ export class TelegramBot {
       ...this.tradeBlock(dir, f.price, f.sl!, f.tps ?? [f.tp!], st.isProxy),
       '¶',
       ...this.methodLines(f),
-      f.tps ? '<i>שליש בכל TP · אחרי TP1 הזיזו את הסטופ לכניסה</i>' : '',
-      f.trailStep && f.trailNotify ? `<i>עדכון כל ${config.trail.pips} פיפס לטובה (הודעה בלבד — הסטופ לא זז עד TP1)</i>` : f.trailStep ? `<i>קידום סטופ: כל ${config.trail.pips} פיפס לטובה הסטופ מתקדם — +${config.trail.pips} → כניסה, +${config.trail.pips * 2} → +${config.trail.pips}… (הודעה בכל שלב)</i>` : '',
+      f.tps ? `<i>שליש בכל TP · אחרי TP${f.beAt ?? 1} הזיזו את הסטופ לכניסה${(f.beAt ?? 1) > 1 ? ` · עסקה שהגיעה ל-TP${f.beAt} נספרת כהצלחה` : ''}</i>` : '',
+      f.trailStep && f.trailNotify ? `<i>עדכון כל ${config.trail.pips} פיפס לטובה (הודעה בלבד — הסטופ לא זז עד TP${f.beAt ?? 1})</i>` : f.trailStep ? `<i>קידום סטופ: כל ${config.trail.pips} פיפס לטובה הסטופ מתקדם — +${config.trail.pips} → כניסה, +${config.trail.pips * 2} → +${config.trail.pips}… (הודעה בכל שלב)</i>` : '',
       f.pick && fails.length ? `⚠️ לא עברה: ${fails.join(', ')} — שקלו סיכון קטן יותר` : '',
       f.stf ? `🛡 <b>Smart Filter${config.stf.mode === 'monitor' ? ' (מעקב בלבד)' : ''}:</b> ${f.stf.decision === 'APPROVED' ? 'מאושר' : f.stf.decision === 'WAITING' ? 'היה ממתין' : 'היה נפסל'} · ציון ${f.stf.score}/100 · מצב שוק: ${REGIME_NAME[f.stf.regime] ?? f.stf.regime}${f.stf.decision !== 'APPROVED' && [...f.stf.fails, ...f.stf.waits].length ? ` · ${[...f.stf.fails, ...f.stf.waits].map(x => CK_NAME[x] ?? x).join(', ')}` : ''}${f.stf.waitedBars ? ` · נכנס אחרי המתנה של ${f.stf.waitedBars} נרות` : ''}` : '',
       config.autoDemo.enabled ? '<i>נפתחה בחשבון הדמו האוטומטי (סיכון ' + config.autoDemo.riskPct + '%)</i>' : '',

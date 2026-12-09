@@ -9,6 +9,8 @@ export interface Signal {
   outcome: ForecastOutcome | null;
   /** עסקת היום (מאולצת) — נמדדת בנפרד; waitReasons = המסננים שלא עברה */
   pick?: boolean; waitReasons?: Msg[];
+  /** אחרי איזה יעד הסטופ עובר לכניסה (חסר = 1) */
+  beAt?: number;
 }
 
 export const METHODS = ['structure', 'ema', 'htf', 'rsi', 'macd', 'location', 'pattern', 'breakout'] as const;
@@ -34,7 +36,7 @@ export function independentSignals(history: StoredForecast[], outcomes: (id: str
     const lane = f.pick ? 'pick:' + f.id : f.horizon; // עסקת היום — תמיד נספרת (לכל היותר כמה ביום), ולא חוסמת איתותים רגילים
     if (f.createdAt < (busyUntil[lane] ?? 0)) continue; // האיתות הקודם במסלול הזה עוד פתוח
     busyUntil[lane] = o ? o.exitTime : Infinity;
-    out.push({ id: f.id, horizon: f.horizon, direction: f.direction, createdAt: f.createdAt, price: f.price, sl: f.sl, tp: f.tp, ...(f.tps ? { tps: f.tps } : {}), rr: f.rr, quality: f.quality, factors: f.factors, outcome: o, ...(f.pick ? { pick: true, waitReasons: f.waitReasons } : {}) });
+    out.push({ id: f.id, horizon: f.horizon, direction: f.direction, createdAt: f.createdAt, price: f.price, sl: f.sl, tp: f.tp, ...(f.tps ? { tps: f.tps } : {}), rr: f.rr, quality: f.quality, factors: f.factors, outcome: o, ...(f.beAt ? { beAt: f.beAt } : {}), ...(f.pick ? { pick: true, waitReasons: f.waitReasons } : {}) });
   }
   return out;
 }

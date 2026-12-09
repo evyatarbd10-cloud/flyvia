@@ -51,7 +51,7 @@ function ForecastCard({ f, onTrade, proxy }: { f: Forecast; onTrade: (f: Forecas
           <div className="rounded-xl bg-ink-800/70 p-2.5"><div className="text-[11px] text-ink-400">{t(f.tps ? 'tp3.rr' : 'fc.rr')}</div><div className="num font-semibold">1 : {fmt(f.rr, 2)}</div></div>
         </div>
       )}
-      {f.direction !== 'WAIT' && f.tps && <div className="mb-3"><TpLadder tps={f.tps} base={(f.entry![0] + f.entry![1]) / 2} long={below} proxy={proxy} /></div>}
+      {f.direction !== 'WAIT' && f.tps && <div className="mb-3"><TpLadder tps={f.tps} base={(f.entry![0] + f.entry![1]) / 2} long={below} proxy={proxy} beAt={2} /></div>}
       {f.direction !== 'WAIT' && proxy && <p className="mb-3 rounded-lg border border-gold-500/30 bg-gold-500/10 px-3 py-2 text-xs text-gold-200">{t('fc.proxyNote')}</p>}
       {f.stf && f.direction !== 'WAIT' && (
         <a href="#filter" className={cx('mb-3 block rounded-lg border px-3 py-2 text-xs', f.stf.decision === 'APPROVED' ? 'border-bull/30 bg-bull/10 text-bull' : f.stf.decision === 'WAITING' ? 'border-gold-500/30 bg-gold-500/10 text-gold-200' : 'border-bear/30 bg-bear/10 text-bear')}>
@@ -130,7 +130,7 @@ function PickCard({ s, proxy }: { s: Signal; proxy: boolean }) {
         {s.tps ? <div className="rounded-xl bg-ink-800/70 p-2.5"><div className="text-[11px] text-ink-400">{t('tp3.rr')}</div><div className="num font-semibold">1 : {fmt(s.rr, 2)}</div></div>
           : <div className="rounded-xl bg-bull/10 p-2.5"><div className="text-[11px] text-ink-400">TP</div><div className="num font-semibold text-bull">{proxy ? '' : fmt(s.tp)}</div><div className="text-[10px] text-ink-400">{t(below ? 'fc.distAbove' : 'fc.distBelow', { d: fmt(dTp) })}</div></div>}
       </div>
-      {s.tps && <div className="mb-3"><TpLadder tps={s.tps} base={s.price} long={below} proxy={proxy} hits={s.outcome?.tpHits} /></div>}
+      {s.tps && <div className="mb-3"><TpLadder tps={s.tps} base={s.price} long={below} proxy={proxy} hits={s.outcome?.tpHits} beAt={s.beAt ?? 1} /></div>}
       {s.waitReasons?.length
         ? <div className="rounded-lg border border-gold-500/30 bg-gold-500/10 px-3 py-2 text-xs text-gold-100"><b>{t('pick.failed')}:</b><ul className="mt-1 space-y-0.5">{s.waitReasons.map((w, i) => <li key={i}>• {tm(w)}</li>)}</ul><p className="mt-1 text-gold-200/80">{t('pick.risk')}</p></div>
         : <p className="text-xs text-bull">{t('pick.allPassed')}</p>}
