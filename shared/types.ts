@@ -70,6 +70,8 @@ export const HORIZONS: Horizon[] = ['5m', '15m', '1h', '4h', '24h'];
 export interface Factor { key: string; score: number; weight: number; p?: Record<string, string | number> }
 
 export interface Forecast {
+  /** איתות שלא נפתח כעסקה בגלל הפסקה: עסקה אחרת עדיין פתוחה, או זמן קצר אחרי שעסקה נסגרה */
+  paused?: Msg;
   horizon: Horizon;
   tf: TF;
   htf: TF;

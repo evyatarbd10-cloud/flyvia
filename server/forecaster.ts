@@ -95,7 +95,7 @@ export class Forecaster extends EventEmitter {
       const g = this.stf.gate(cand, A, B ?? null);
       if (g.r.decision === 'APPROVED') { best = { ...c.f, waitReasons: [] }; rec = g.rec; tag = tagOf(g.rec); break; }
     }
-    if (!best) return;
+    if (!best || this.pauseReason(best)) return;
     const stored: StoredForecast = { ...best, id: newId(), feed, pick: true, ...trailOf(best), ...(tag ? { stf: tag } : {}) };
     try { stored.snapshot = buildSnapshot(this.hub, stored); } catch (e: any) { console.error('snapshot', e.message); }
     this.history.push(stored);
@@ -134,7 +134,10 @@ export class Forecaster extends EventEmitter {
       changed = true;
       // שומרים רק תחזיות שנוצרו מנתונים חיים, ורק כשהתוכן השתנה
       // עם Smart Trade Filter: עסקאות נפתחות רק דרך openTrade. כאן נשמרות רק תחזיות WAIT (לתיעוד)
-      if (st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h] && (!this.stf || this.stf.monitor || f.direction === 'WAIT') && !(f.direction !== 'WAIT' && A && this.stale(A))) {
+      // הפסקה בין עסקאות — האיתות מוצג באתר אבל לא נפתח
+      const paused = st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h] && (!this.stf || this.stf.monitor) ? this.pauseReason(f) : null;
+      if (paused) { this.lastSig[h] = sig(f); this.current[h] = f = { ...f, paused }; }
+      if (!paused && st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h] && (!this.stf || this.stf.monitor || f.direction === 'WAIT') && !(f.direction !== 'WAIT' && A && this.stale(A))) {
         this.lastSig[h] = sig(f);
         const stored: StoredForecast = { ...f, id: newId(), feed: st.feed, ...trailOf(f) };
         // צילום מצב מלא רק לעסקאות (לא ל-WAIT) — נשמר פעם אחת ולא מחושב מחדש
@@ -149,6 +152,21 @@ export class Forecaster extends EventEmitter {
       }
     }
     if (changed) this.emit('forecasts', this.current);
+  }
+
+  /** הפסקה בין עסקאות: מחזיר סיבה אם לא פותחים את האיתות עכשיו, או null */
+  pauseReason(f: Forecast, now = Date.now() / 1000): Forecast['paused'] | null {
+    if (f.direction === 'WAIT' || f.quality >= config.spacing.minQuality) return null;
+    const sigs = this.signals();
+    const open = sigs.filter(s => !s.outcome);
+    if (open.length) {
+      const o = open.at(-1)!;
+      return { key: 'w.pauseOpen', p: { dir: o.direction, h: o.pick ? 'pick' : o.horizon, q: config.spacing.minQuality } };
+    }
+    const lastExit = Math.max(0, ...sigs.map(s => s.outcome?.exitTime ?? 0));
+    const left = lastExit + config.spacing.cooldownMin * 60 - now;
+    if (left > 0) return { key: 'w.pauseCool', p: { m: Math.ceil(left / 60), q: config.spacing.minQuality } };
+    return null;
   }
 
   /** עסקה פתוחה (שעוד לא הסתיימה) בטווח הזה */

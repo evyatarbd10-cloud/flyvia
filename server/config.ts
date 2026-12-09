@@ -36,6 +36,9 @@ export const config = {
   /** קידום סטופ: כל TRAIL_PIPS פיפס לטובה הסטופ מתקדם באותו מרחק (1 פיפ = PIP_SIZE דולר; בזהב 0.1). 0 = כבוי. חל רק על עסקאות חדשות */
   trail: { pips: num('TRAIL_PIPS', 30), pip: num('PIP_SIZE', 0.1) },
   /** הסטופ עובר לכניסה רק ב-TP של המספר הזה (2 = TP2), ומשם העסקה נספרת כהצלחה */
+  /** הפסקה בין עסקאות: כל עוד עסקה פתוחה, ובמשך cooldownMin דקות אחרי שעסקה נסגרה — לא נפתחת עסקה נוספת,
+      אלא אם איכות האיתות לפחות minQuality (הזדמנות חריגה). ‏0 = בלי הפסקה אחרי סגירה */
+  spacing: { cooldownMin: Math.max(0, num('COOLDOWN_MIN', 15)), minQuality: num('STACK_MIN_QUALITY', 90) },
   beAt: Math.min(3, Math.max(1, Math.round(num('BE_AT_TP', 2)))),
   adminToken: env('ADMIN_TOKEN'),
   /** Smart Trade Filter: מגבלות עצירה (ב-R נטו של עסקאות המנוע) ולוח שנה כלכלי */
