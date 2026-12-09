@@ -89,6 +89,13 @@ export class SmartFilter extends EventEmitter {
     if (!(await store.probe('research_events'))) this.table = 'demo_events';
     const rows = (await store.load(this.table)).filter(r => this.table === 'research_events' ? String(r.payload?.type || '').startsWith('stf_') : r.client_id === 'stf');
     for (const r of rows) this.apply(r.payload);
+    // התחלה מחדש: החלטות ועסקאות וירטואליות מלפני config.epoch לא נכנסות לסטטיסטיקה (נשמרות בבסיס הנתונים)
+    this.recs = this.recs.filter(r => r.at >= config.epoch);
+    const keep = new Set(this.recs.map(r => r.id));
+    for (const id of [...this.shadowOut.keys()]) if (!keep.has(id)) this.shadowOut.delete(id);
+    for (const [id, v] of [...this.reviews]) if (v.at < config.epoch) this.reviews.delete(id);
+    const d0 = new Date(config.epoch * 1000).toISOString().slice(0, 10);
+    for (const d of [...this.tally.keys()]) if (d < d0) this.tally.delete(d);
     for (const r of this.recs) if (r.shadow && !this.shadowOut.has(r.id)) this.shadowBusy.set(r.horizon + (r.source === 'pick' ? ':pick' : ''), r.id);
     this.ready = true;
     this.news.refresh().catch(() => {});

@@ -25,8 +25,12 @@ export class Forecaster extends EventEmitter {
   constructor(private hub: MarketHub) { super(); }
 
   async init() {
-    this.history = (await store.load('forecasts')).map(r => ({ ...r.payload, id: r.id }));
-    for (const r of await store.load('forecast_outcomes')) this.outcomes.set(r.payload.forecastId, { ...r.payload, id: r.id });
+    const all = (await store.load('forecasts')).map(r => ({ ...r.payload, id: r.id })) as StoredForecast[];
+    // התחלה מחדש: מה שלפני config.epoch נשמר בצד (לא נמחק) ולא נכנס להיסטוריה, למעקב ולסטטיסטיקה
+    this.history = all.filter(f => f.createdAt >= config.epoch);
+    this.archived = all.filter(f => f.createdAt < config.epoch);
+    const keep = new Set(this.history.map(f => f.id));
+    for (const r of await store.load('forecast_outcomes')) if (keep.has(r.payload.forecastId)) this.outcomes.set(r.payload.forecastId, { ...r.payload, id: r.id });
     for (const h of HORIZONS) {
       const lastF = [...this.history].reverse().find(f => f.horizon === h);
       if (lastF) this.lastSig[h] = sig(lastF);
@@ -40,6 +44,8 @@ export class Forecaster extends EventEmitter {
 
   /* ───── מינימום עסקאות ביום ───── */
   private picksHandled = new Set<string>();
+  /** עסקאות מלפני ההתחלה מחדש — שמורות, לא מוצגות */
+  archived: StoredForecast[] = [];
   /** בכל שעת בדיקה (למשל 10:00 ו-16:00): אם מתחילת היום היו פחות איתותים מהמספר הסידורי של הבדיקה — בוחרים את המועמד הכי פחות סותר */
   dailyPicks(nowMs = Date.now()) {
     const slots = config.dailyPicks;
@@ -55,7 +61,8 @@ export class Forecaster extends EventEmitter {
       const key = `${dayKey}#${i}`;
       if (mins < slot || mins > slot + 120 || this.picksHandled.has(key)) return; // חלון של שעתיים אחרי שעת הבדיקה
       this.picksHandled.add(key);
-      const today = this.signals().filter(s => s.createdAt >= dayStart && s.horizon !== '5m').length;
+      const today = this.signals().filter(s => s.createdAt >= dayStart && s.horizon !== '5m').length
+        + this.archived.filter(s => s.createdAt >= dayStart && s.horizon !== '5m' && s.direction !== 'WAIT').length;
       if (today >= i + 1) return;
       this.makeDailyPick(st.feed);
     });

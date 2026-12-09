@@ -45,6 +45,9 @@ export class DemoService extends EventEmitter {
 
   async init() {
     for (const r of await store.load('demo_events')) if (r.client_id !== 'research' && r.client_id !== 'stf') this.apply(r.client_id as string, r.payload as Ev, r.created_at);
+    // התחלה מחדש: חשבון הדמו האוטומטי שנפתח לפני config.epoch מוחלף בחשבון חדש של $10,000 (האירועים הישנים נשמרים)
+    const old = this.accounts.get(AUTO);
+    if (old && old.createdAt < config.epoch) await this.reset(AUTO);
     if (config.autoDemo.enabled) await this.autoAccount();
     this.hub.on('tick', () => this.checkStops());
     // גם בין עדכוני מחיר: נר דקה שנגע ב-SL/TP (חשוב לספק שמתעדכן כל כמה דקות)

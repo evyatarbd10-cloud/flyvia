@@ -3,7 +3,12 @@ const env = (k: string) => (process.env[k] || '').trim();
 
 const num = (k: string, d: number) => { const v = Number(env(k)); return env(k) !== '' && isFinite(v) ? v : d; };
 
+/** התחלה מחדש: עסקאות שנפתחו לפני הרגע הזה לא נכנסות לאתר, לסטטיסטיקות ולדמו האוטומטי.
+    הן לא נמחקות — נשארות שמורות בבסיס הנתונים. TRADES_SINCE=ISO לשינוי */
+const EPOCH_DEFAULT = '2026-12-09T14:40:00Z';
+
 export const config = {
+  epoch: (Date.parse(process.env.TRADES_SINCE || EPOCH_DEFAULT) || 0) / 1000,
   port: Number(env('PORT')) || 8080,
   dataProvider: (env('DATA_PROVIDER') || (env('OANDA_API_TOKEN') && env('OANDA_ACCOUNT_ID') ? 'oanda' : env('TWELVEDATA_API_KEY') ? 'twelvedata' : 'hybrid')) as 'oanda' | 'binance' | 'simulated' | 'twelvedata' | 'hybrid',
   oanda: { token: env('OANDA_API_TOKEN'), accountId: env('OANDA_ACCOUNT_ID'), env: env('OANDA_ENV') === 'live' ? 'live' : 'practice' },
