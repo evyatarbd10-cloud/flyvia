@@ -6,8 +6,8 @@ import { xauClosedAt } from '../providers/hybrid';
 import { config } from '../config';
 
 const REST = process.env.BINANCE_REST_URL || 'https://data-api.binance.vision/api/v3/klines';
-export type ResearchTf = '15m' | '1h';
-const SEC: Record<ResearchTf, number> = { '15m': 900, '1h': 3600 };
+export type ResearchTf = '5m' | '15m' | '1h';
+const SEC: Record<ResearchTf, number> = { '5m': 300, '15m': 900, '1h': 3600 };
 
 export interface History { tf: ResearchTf; source: 'binance-paxg' | 'simulated'; candles: Candle[]; updatedAt: number; error: string | null }
 const cache: Partial<Record<ResearchTf, History>> = {};
@@ -49,7 +49,7 @@ function synthetic(tf: ResearchTf, days: number): Candle[] {
 }
 
 export async function loadHistory(tf: ResearchTf): Promise<History> {
-  const days = tf === '15m' ? config.research.days15m : config.research.days1h;
+  const days = tf === '5m' ? config.research.days5m : tf === '15m' ? config.research.days15m : config.research.days1h;
   const prev = cache[tf];
   if (config.research.dataSource === 'simulated') {
     const h: History = { tf, source: 'simulated', candles: synthetic(tf, days), updatedAt: Date.now() / 1000, error: null };
@@ -67,4 +67,4 @@ export async function loadHistory(tf: ResearchTf): Promise<History> {
     return (cache[tf] = h);
   }
 }
-export const historyInfo = () => (['15m', '1h'] as const).map(tf => { const h = cache[tf]; return { tf, source: h?.source ?? null, bars: h?.candles.length ?? 0, from: h?.candles[0]?.time ?? null, to: h?.candles.at(-1)?.time ?? null, error: h?.error ?? null }; });
+export const historyInfo = () => (['5m', '15m', '1h'] as const).map(tf => { const h = cache[tf]; return { tf, source: h?.source ?? null, bars: h?.candles.length ?? 0, from: h?.candles[0]?.time ?? null, to: h?.candles.at(-1)?.time ?? null, error: h?.error ?? null }; });

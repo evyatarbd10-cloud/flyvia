@@ -37,6 +37,7 @@ export const config = {
     intervalH: num('RESEARCH_INTERVAL_H', 12),
     /** כמה שילובים נבדקים בכל מחזור — מגביל התאמת יתר ומשאבי מחשוב */
     budget: num('RESEARCH_BUDGET', 120),
+    days5m: num('RESEARCH_DAYS_5M', 180),
     days15m: num('RESEARCH_DAYS_15M', 365),
     days1h: num('RESEARCH_DAYS_1H', 730),
     costs: { spread: num('RESEARCH_SPREAD', 0.35), slippage: num('RESEARCH_SLIPPAGE', 0.1), commission: num('RESEARCH_COMMISSION', 0) },

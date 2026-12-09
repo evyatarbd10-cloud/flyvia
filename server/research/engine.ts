@@ -15,8 +15,10 @@ import type { MarketHub } from '../market';
 import { scaleExpire, scaleStart, scaleStep, type ScaleState } from '../../shared/scaleout';
 import { loadHistory, type ResearchTf } from './history';
 
-const TFS: ResearchTf[] = ['15m', '1h'];
-const TF_SEC: Record<ResearchTf, number> = { '15m': 900, '1h': 3600 };
+const TFS: ResearchTf[] = ['5m', '15m', '1h'];
+const TF_SEC: Record<ResearchTf, number> = { '5m': 300, '15m': 900, '1h': 3600 };
+/** טווח זמן גבוה לאישור — כמו במנוע החי: 5m→15m, 15m→1h, 1h→4h */
+const HTF_MULT: Record<ResearchTf, number> = { '5m': 3, '15m': 4, '1h': 4 };
 /** תבניות יציאה. יחס סיכון/סיכוי לא יורד מתחת ל-1: לא "מנפחים" אחוז הצלחה ביעד קטן וסטופ גדול.
    scale = שלושה יעדים (1R/2R/3R, שליש בכל יעד, סטופ לכניסה אחרי TP1) — נבדק לצד יעד יחיד, עם אותה הגדרת הצלחה */
 const EXITS = [{ slAtr: 1.5, rr: 1, scale: false }, { slAtr: 1.5, rr: 1.5, scale: false }, { slAtr: 1.5, rr: 2, scale: false }, { slAtr: 1.5, rr: 3, scale: true }];
@@ -26,7 +28,7 @@ const FILTERS = [
   { id: 'exh', f: { exhaust: 2.5 } },      // לא נכנסים בכיוון תנועה של יותר מ-2.5 ATR ב-6 נרות (רדיפה)
   { id: 'both', f: { vol: 2, exhaust: 2.5 } },
 ] as const;
-const MAX_BARS: Record<ResearchTf, number> = { '15m': 32, '1h': 24 };
+const MAX_BARS: Record<ResearchTf, number> = { '5m': 48, '15m': 32, '1h': 24 };
 const WINDOW = 6;
 const yieldLoop = () => new Promise(r => setImmediate(r));
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -58,7 +60,7 @@ export class ResearchEngine extends EventEmitter {
     if (!(await store.probe('research_events'))) this.table = 'demo_events';
     const rows = (await store.load(this.table)).filter(r => this.table === 'research_events' || r.client_id === 'research');
     for (const r of rows) this.apply(r.payload, Date.parse(r.created_at) / 1000);
-    this.hub.on('closed', (tf: string) => { if (tf === '15m' || tf === '1h') this.onClosed(tf); });
+    this.hub.on('closed', (tf: string) => { if (tf === '5m' || tf === '15m' || tf === '1h') this.onClosed(tf); });
     if (config.research.enabled) {
       const every = config.research.intervalH * 3600_000;
       const last = this.runs.at(-1)?.finishedAt ?? 0;
@@ -135,7 +137,7 @@ export class ResearchEngine extends EventEmitter {
         const h = await loadHistory(tf);
         if (h.error && !h.candles.length) throw new Error(h.error);
         await yieldLoop();
-        const F = computeFeatures(h.candles, TF_SEC[tf], 4);
+        const F = computeFeatures(h.candles, TF_SEC[tf], HTF_MULT[tf]);
         const span = F.n - F.warm;
         if (span < 2000) throw new Error(`אין מספיק נתונים היסטוריים (${tf}: ${F.n} נרות)`);
         this.data[tf] = { tf, candles: h.candles, F, split: [F.warm + Math.floor(span * 0.6), F.warm + Math.floor(span * 0.8)], source: h.source };
@@ -525,14 +527,14 @@ export class ResearchEngine extends EventEmitter {
   /* ───────── Forward: בדיקה וירטואלית על נרות חיים (חשבון דמו של המחקר) ───────── */
   liveStrategies() { return [...this.strategies.values()].filter(s => ['forward', 'awaiting_approval', 'active'].includes(s.status)); }
 
-  private onClosed(tf: '15m' | '1h') {
+  private onClosed(tf: ResearchTf) {
     const live = this.liveStrategies().filter(s => s.def.tf === tf);
     if (!live.length) return;
     const st = this.hub.status();
     if (!st.connected) return;
     const candles = (this.hub.candles[tf] || []).filter(k => k.complete).slice(-700);
     if (candles.length < 300) return;
-    const F = computeFeatures(candles, TF_SEC[tf], 4), i = F.n - 1;
+    const F = computeFeatures(candles, TF_SEC[tf], HTF_MULT[tf]), i = F.n - 1;
     for (const s of live) {
       // 1. כניסה שממתינה — בפתיחת הנר שנסגר עכשיו (כמו בבדיקה ההיסטורית)
       const pend = this.pending.get(s.id);

@@ -9,7 +9,7 @@ export interface StrategyDef {
   methods: MethodId[];
   /** true = האירועים חייבים להופיע בסדר שבו השיטות רשומות */
   ordered: boolean;
-  tf: '15m' | '1h';
+  tf: '5m' | '15m' | '1h';
   /** סטופ = slAtr × ATR; יעד = rr × סטופ */
   slAtr: number;
   rr: number;
