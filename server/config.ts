@@ -39,6 +39,8 @@ export const config = {
   /** הפסקה בין עסקאות: כל עוד עסקה פתוחה, ובמשך cooldownMin דקות אחרי שעסקה נסגרה — לא נפתחת עסקה נוספת,
       אלא אם איכות האיתות לפחות minQuality (הזדמנות חריגה). ‏0 = בלי הפסקה אחרי סגירה */
   spacing: { cooldownMin: Math.max(0, num('COOLDOWN_MIN', 15)), minQuality: num('STACK_MIN_QUALITY', 90) },
+  /** מאיזה טווח נלקחים הכניסה, הסטופ והיעדים לכל העסקאות ('5m' = אותם מרחקים כמו בעסקאות 5 דקות). '' = כל טווח לפי עצמו */
+  levelsTf: (process.env.TRADE_LEVELS_TF ?? '5m') as '' | '5m' | '15m' | '1h',
   beAt: Math.min(3, Math.max(1, Math.round(num('BE_AT_TP', 2)))),
   adminToken: env('ADMIN_TOKEN'),
   /** Smart Trade Filter: מגבלות עצירה (ב-R נטו של עסקאות המנוע) ולוח שנה כלכלי */

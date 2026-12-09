@@ -76,11 +76,17 @@ export class Forecaster extends EventEmitter {
     return Math.abs(A.price - t.mid) > Math.max(0.3 * A.atr, 1);
   }
 
+  /** הניתוח שממנו נלקחים הכניסה, הסטופ והיעדים (config.levelsTf), או הניתוח של הטווח עצמו */
+  levelsA(A: Analysis | undefined): Analysis | undefined {
+    return (config.levelsTf && this.hub.analyses[config.levelsTf]) || A;
+  }
+
   private makeDailyPick(feed: string) {
     const cands = (['15m', '1h', '4h'] as const).map(h => {
       const { tf, htf } = HORIZON_TF[h];
       const A = this.hub.analyses[tf], B = this.hub.analyses[htf];
-      const p = A && B && !this.stale(A) ? makePick(h, A, B) : null;
+      const Lv = this.levelsA(A);
+      const p = A && B && Lv && !this.stale(Lv) ? makePick(h, A, B, undefined, Lv) : null;
       return p && { ...p, rank: p.rank + (h === '1h' ? 3 : 0) }; // בשוויון — עדיף טווח יומי-בינוני
     }).filter(Boolean) as { f: Forecast; rank: number }[];
     if (!cands.length) return;
@@ -119,7 +125,7 @@ export class Forecaster extends EventEmitter {
       if (!st.connected) f = blockedForecast(h, 'w.disconnected', price);
       else if (!st.marketOpen) f = blockedForecast(h, 'w.closed', price);
       else if (!A || !B) f = blockedForecast(h, 'w.noData', price);
-      else f = makeForecast(h, A, B);
+      else f = makeForecast(h, A, B, undefined, this.levelsA(A));
       // Smart Trade Filter: בכל נר חדש של הטווח הראשי — האיתות נבדק, ורק עסקה מאושרת נשמרת ונשלחת
       if (this.stf && !this.stf.monitor && st.connected && st.marketOpen && A && B && tf === a && this.lastBar[h] !== A.time) {
         this.lastBar[h] = A.time;
@@ -137,7 +143,7 @@ export class Forecaster extends EventEmitter {
       // הפסקה בין עסקאות — האיתות מוצג באתר אבל לא נפתח
       const paused = st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h] && (!this.stf || this.stf.monitor) ? this.pauseReason(f) : null;
       if (paused) { this.lastSig[h] = sig(f); this.current[h] = f = { ...f, paused }; }
-      if (!paused && st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h] && (!this.stf || this.stf.monitor || f.direction === 'WAIT') && !(f.direction !== 'WAIT' && A && this.stale(A))) {
+      if (!paused && st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h] && (!this.stf || this.stf.monitor || f.direction === 'WAIT') && !(f.direction !== 'WAIT' && A && this.stale(this.levelsA(A) ?? A))) {
         this.lastSig[h] = sig(f);
         const stored: StoredForecast = { ...f, id: newId(), feed: st.feed, ...trailOf(f) };
         // צילום מצב מלא רק לעסקאות (לא ל-WAIT) — נשמר פעם אחת ולא מחושב מחדש

@@ -104,11 +104,12 @@ function scored(A: Analysis, H: Analysis) {
 
 /** עסקת היום: כשאין מספיק איתותים, לוקחים את הכיוון שהאינדיקטורים נוטים אליו — גם אם לא עבר את כל המסננים.
     rank מדרג בין מועמדים (גבוה = פחות סתירות). המסננים שלא עברו נשמרים ב-waitReasons ומוצגים למשתמש. */
-export function makePick(h: Horizon, A: Analysis, H: Analysis, now = Math.floor(Date.now() / 1000)): { f: Forecast; rank: number } | null {
+/** Lv (אופציונלי): ניתוח שממנו נלקחים מחיר הכניסה, הסטופ והיעדים (למשל 5 דקות לכל הטווחים). הכיוון — תמיד מ-A ו-H */
+export function makePick(h: Horizon, A: Analysis, H: Analysis, now = Math.floor(Date.now() / 1000), Lv: Analysis = A): { f: Forecast; rank: number } | null {
   const { fs, score, sign, quality } = scored(A, H);
   if (Math.abs(score) < 0.05) return null; // אין שום נטייה — לא מנחשים
   const dir = sign as Dir;
-  const L = levelsFor(A, dir);
+  const L = levelsFor(Lv, dir);
   const fails: Msg[] = [];
   if (Math.abs(score) < 0.3) fails.push({ key: 'w.weak', p: { s: r2(score) } });
   if (quality < 60) fails.push({ key: 'w.mixed', p: { q: quality } });
@@ -121,7 +122,7 @@ export function makePick(h: Horizon, A: Analysis, H: Analysis, now = Math.floor(
   return {
     rank,
     f: {
-      horizon: h, tf: A.tf, htf: H.tf, time: A.time, createdAt: now, price: A.price, score: r2(score), quality, factors: fs,
+      horizon: h, tf: A.tf, htf: H.tf, time: A.time, createdAt: now, price: Lv.price, score: r2(score), quality, factors: fs,
       direction: dir === 1 ? 'LONG' : 'SHORT',
       entry: [r2(L.entry[0]), r2(L.entry[1])], sl: r2(L.sl), tp: r2(L.tp), tps: L.tps.map(r2) as [number, number, number], rr: r2(L.rr),
       waitReasons: fails, alternative: null,
@@ -130,7 +131,7 @@ export function makePick(h: Horizon, A: Analysis, H: Analysis, now = Math.floor(
   };
 }
 
-export function makeForecast(h: Horizon, A: Analysis, H: Analysis, now = Math.floor(Date.now() / 1000)): Forecast {
+export function makeForecast(h: Horizon, A: Analysis, H: Analysis, now = Math.floor(Date.now() / 1000), Lv: Analysis = A): Forecast {
   const { fs, score, sign, quality } = scored(A, H);
 
   const waits: Msg[] = [];
@@ -146,12 +147,12 @@ export function makeForecast(h: Horizon, A: Analysis, H: Analysis, now = Math.fl
 
   if (sign !== 0 && !waits.length) {
     const dir = sign as Dir;
-    const L = levelsFor(A, dir);
+    const L = levelsFor(Lv, dir);
     if (L.blockedBy !== undefined) waits.push({ key: 'w.noRoom', p: { lvl: r2(L.blockedBy) } });
     else {
       const nextOpp = dir === 1 ? A.levels.filter(l => l.kind === 'support' && l.price < L.sl)[0]?.price : A.levels.filter(l => l.kind === 'resistance' && l.price > L.sl)[0]?.price;
       return {
-        ...base,
+        ...base, price: Lv.price,
         direction: dir === 1 ? 'LONG' : 'SHORT',
         entry: [r2(L.entry[0]), r2(L.entry[1])],
         sl: r2(L.sl), tp: r2(L.tp), tps: L.tps.map(r2) as [number, number, number], rr: r2(L.rr),

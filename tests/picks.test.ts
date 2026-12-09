@@ -36,3 +36,20 @@ test('עסקת היום נספרת בנפרד ולא חוסמת איתות רג�
   const r = report(s, 0, 9999);
   assert.deepEqual(r.byKind.map(k => [k.key, k.n]), [['signal', 1], ['pick', 2]]);
 });
+
+test('levels from the 5m analysis: a 1h trade gets 5m-sized stop and targets, direction still from 1h', () => {
+  let n = 0;
+  for (let seed = 1; seed < 40; seed++) {
+    const A = analyze(synth(600, 3600, seed), '1h')!, H = analyze(synth(600, 14400, seed), '4h')!, M5 = analyze(synth(600, 300, seed), '5m')!;
+    const own = makePick('1h', A, H), small = makePick('1h', A, H, undefined, M5);
+    if (!own || !small) continue;
+    n++;
+    assert.equal(small.f.direction, own.f.direction);
+    assert.equal(small.f.price, M5.price);
+    const mid = (small.f.entry![0] + small.f.entry![1]) / 2, risk = Math.abs(mid - small.f.sl!);
+    assert.ok(risk <= M5.atr * 3.01 && risk >= M5.atr * 0.99);
+    if (small.f.direction === 'LONG') assert.ok(small.f.sl! < mid && small.f.tps![0] > mid);
+    else assert.ok(small.f.sl! > mid && small.f.tps![0] < mid);
+  }
+  assert.ok(n > 5);
+});
