@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { blockedForecast, HORIZON_TF, makeForecast, makePick } from '../shared/forecast';
 import { config } from './config';
 import { buildSnapshot, excursion } from './research/lessons';
-import type { Candle, Forecast, ForecastOutcome, Horizon, StoredForecast, TF } from '../shared/types';
+import type { Analysis, Candle, Forecast, ForecastOutcome, Horizon, StoredForecast, TF } from '../shared/types';
 import { HORIZONS, TF_SEC } from '../shared/types';
 import type { MarketHub } from './market';
 import { newId, store } from './store';
@@ -68,11 +68,19 @@ export class Forecaster extends EventEmitter {
     });
   }
 
+  /** הניתוח לא מעודכן: מחיר הסגירה שלו רחוק מהמחיר החי (למשל אחרי הפעלה מחדש, כשהנרות שנטענו עדיין לא כוללים את הדקות האחרונות).
+      בלי זה עסקה נפתחת במחיר שכבר לא קיים בשוק */
+  stale(A: Analysis) {
+    const t = this.hub.tick;
+    if (!t) return false;
+    return Math.abs(A.price - t.mid) > Math.max(0.3 * A.atr, 1);
+  }
+
   private makeDailyPick(feed: string) {
     const cands = (['15m', '1h', '4h'] as const).map(h => {
       const { tf, htf } = HORIZON_TF[h];
       const A = this.hub.analyses[tf], B = this.hub.analyses[htf];
-      const p = A && B ? makePick(h, A, B) : null;
+      const p = A && B && !this.stale(A) ? makePick(h, A, B) : null;
       return p && { ...p, rank: p.rank + (h === '1h' ? 3 : 0) }; // בשוויון — עדיף טווח יומי-בינוני
     }).filter(Boolean) as { f: Forecast; rank: number }[];
     if (!cands.length) return;
@@ -126,7 +134,7 @@ export class Forecaster extends EventEmitter {
       changed = true;
       // שומרים רק תחזיות שנוצרו מנתונים חיים, ורק כשהתוכן השתנה
       // עם Smart Trade Filter: עסקאות נפתחות רק דרך openTrade. כאן נשמרות רק תחזיות WAIT (לתיעוד)
-      if (st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h] && (!this.stf || this.stf.monitor || f.direction === 'WAIT')) {
+      if (st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h] && (!this.stf || this.stf.monitor || f.direction === 'WAIT') && !(f.direction !== 'WAIT' && A && this.stale(A))) {
         this.lastSig[h] = sig(f);
         const stored: StoredForecast = { ...f, id: newId(), feed: st.feed, ...trailOf(f) };
         // צילום מצב מלא רק לעסקאות (לא ל-WAIT) — נשמר פעם אחת ולא מחושב מחדש
