@@ -35,7 +35,7 @@ export function LearningPage({ go }: { go: (p: 'lab') => void }) {
         {best
           ? <p className="text-sm text-ink-200">{t('lc.progressText', { w: pct(best.winRate), t: Math.round(target * 100), n: best.n, lo: pct(best.winCI[0]), hi: pct(best.winCI[1]), e: sgn(best.exp, 3), pf: best.pf == null ? '∞' : fmt(best.pf) })} <button type="button" className="text-gold-300 underline" onClick={() => go('lab')}>v{best.version} <ComboLabel k={best.key} /></button></p>
           : <p className="text-sm text-ink-300">{t('lc.noProgress')}</p>}
-        <p className="mt-2 text-[11px] text-ink-400">{t('lc.progressNote')}</p>
+        <p className="mt-2 text-[11px] text-ink-400">{t('lc.progressNote', { t: Math.round(target * 100) })}</p>
       </Card>
 
       <div className="grid gap-4 xl:grid-cols-2">
@@ -75,7 +75,7 @@ export function LearningPage({ go }: { go: (p: 'lab') => void }) {
       </div>
 
       <Card title={t('lc.versions')}>
-        {s.versions.length >= 1 ? <VersionsChart rows={s.versions} /> : <Empty>{t('lab.noRuns')}</Empty>}
+        {s.versions.length >= 1 ? <VersionsChart rows={s.versions} target={s.criteria.minWinRate} /> : <Empty>{t('lab.noRuns')}</Empty>}
       </Card>
 
       <div className="grid gap-4 xl:grid-cols-2">
@@ -132,7 +132,7 @@ function MethodBars({ rows }: { rows: { method: string; n: number; withExp: numb
   );
 }
 
-function VersionsChart({ rows }: { rows: { version: number; key: string; tf: string; status: string; testExp: number; testWin: number | null; trainExp: number }[] }) {
+function VersionsChart({ rows, target = 0.7 }: { target?: number; rows: { version: number; key: string; tf: string; status: string; testExp: number; testWin: number | null; trainExp: number }[] }) {
   const { t } = useI18n();
   const W = 640, H = 180, pad = 24;
   const ex = rows.flatMap(r => [r.testExp, r.trainExp]), lo = Math.min(0, ...ex), hi = Math.max(0.05, ...ex);
@@ -143,14 +143,14 @@ function VersionsChart({ rows }: { rows: { version: number; key: string; tf: str
     <div>
       <svg viewBox={`0 0 ${W} ${H}`} className="h-48 w-full" style={{ direction: 'ltr' }}>
         <line x1={pad} x2={W - pad} y1={y(0)} y2={y(0)} stroke="#334155" strokeDasharray="3 3" />
-        <line x1={pad} x2={W - pad} y1={yw(0.7)} y2={yw(0.7)} stroke="#d4af37" strokeOpacity={0.35} strokeDasharray="6 4" />
+        <line x1={pad} x2={W - pad} y1={yw(target)} y2={yw(target)} stroke="#d4af37" strokeOpacity={0.35} strokeDasharray="6 4" />
         <path d={path(r => r.trainExp, y)} fill="none" stroke="#94a3b8" strokeWidth={1.2} />
         <path d={path(r => r.testExp, y)} fill="none" stroke="#22c55e" strokeWidth={1.8} />
         <path d={path(r => r.testWin, yw)} fill="none" stroke="#d4af37" strokeWidth={1.2} strokeDasharray="4 3" />
         {rows.map((r, i) => <g key={r.version}><circle cx={x(i)} cy={y(r.testExp)} r={3} fill="#22c55e" /><text x={x(i)} y={H - 2} fontSize="9" textAnchor="middle" fill="#94a3b8">v{r.version}</text></g>)}
       </svg>
       <div className="flex flex-wrap gap-3 text-[11px] text-ink-400">
-        <span><i className="inline-block h-0.5 w-4 bg-[#94a3b8] align-middle" /> {t('lc.v.train')}</span><span><i className="inline-block h-0.5 w-4 bg-bull align-middle" /> {t('lc.v.test')}</span><span><i className="inline-block h-0.5 w-4 bg-gold-500 align-middle" /> {t('lc.v.win')}</span>
+        <span><i className="inline-block h-0.5 w-4 bg-[#94a3b8] align-middle" /> {t('lc.v.train')}</span><span><i className="inline-block h-0.5 w-4 bg-bull align-middle" /> {t('lc.v.test')}</span><span><i className="inline-block h-0.5 w-4 bg-gold-500 align-middle" /> {t('lc.v.win', { t: Math.round(target * 100) })}</span>
       </div>
     </div>
   );

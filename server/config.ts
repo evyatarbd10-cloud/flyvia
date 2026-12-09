@@ -67,7 +67,7 @@ export const config = {
     costs: { spread: num('RESEARCH_SPREAD', 0.35), slippage: num('RESEARCH_SLIPPAGE', 0.1), commission: num('RESEARCH_COMMISSION', 0) },
     /** תנאי אישור — ניתנים לשינוי לצורכי מחקר. שיטת המדידה עצמה לא משתנה */
     criteria: {
-      minWinRate: num('RESEARCH_MIN_WINRATE', 0.7),
+      minWinRate: num('RESEARCH_MIN_WINRATE', 0.45), // החלטת המשתמש (09.12): 45% הצלחה מספיקים — כל שאר תנאי הרווחיות נשארים
       minPF: num('RESEARCH_MIN_PF', 1.5),
       minTrades: num('RESEARCH_MIN_TRADES', 300),
       maxDD: num('RESEARCH_MAX_DD_R', 25),
