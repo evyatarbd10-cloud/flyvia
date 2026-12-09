@@ -6,7 +6,7 @@
 import { EventEmitter } from 'node:events';
 import type { Candle, Msg } from '../../shared/types';
 import { ACTIVE_METHODS, computeFeatures, METHOD_KIND, REGIMES, type Features, type MethodId, type RegimeKind } from '../../shared/research/features';
-import { backtest, costPerTrade, defKey, metrics, signalAt, type Metrics, type StrategyDef, type Trade } from '../../shared/research/backtest';
+import { backtest, costPerTrade, defKey, metrics, signalAt, passFilters, type Metrics, type StrategyDef, type Trade } from '../../shared/research/backtest';
 import { benjaminiHochberg, blockBootstrapCI, mean, rng } from '../../shared/research/stats';
 import type { ChangeLogEntry, Check, ForwardTrade, Hypothesis, Lesson, RegimeRow, RunSummary, StrategyRecord, StrategyStatus, TestedRow } from '../../shared/research/types';
 import { config } from '../config';
@@ -20,6 +20,12 @@ const TF_SEC: Record<ResearchTf, number> = { '15m': 900, '1h': 3600 };
 /** תבניות יציאה. יחס סיכון/סיכוי לא יורד מתחת ל-1: לא "מנפחים" אחוז הצלחה ביעד קטן וסטופ גדול.
    scale = שלושה יעדים (1R/2R/3R, שליש בכל יעד, סטופ לכניסה אחרי TP1) — נבדק לצד יעד יחיד, עם אותה הגדרת הצלחה */
 const EXITS = [{ slAtr: 1.5, rr: 1, scale: false }, { slAtr: 1.5, rr: 1.5, scale: false }, { slAtr: 1.5, rr: 2, scale: false }, { slAtr: 1.5, rr: 3, scale: true }];
+/** השערות מהלילה הראשון (8–9.12): ספים שנקבעו מראש לפי מה שנראה בגרף — לא מכוונים לפי התוצאות */
+const FILTERS = [
+  { id: 'vol', f: { vol: 2 } },            // לא נכנסים כשהטווח של 4 הנרות האחרונים גדול פי 2 מהרגיל
+  { id: 'exh', f: { exhaust: 2.5 } },      // לא נכנסים בכיוון תנועה של יותר מ-2.5 ATR ב-6 נרות (רדיפה)
+  { id: 'both', f: { vol: 2, exhaust: 2.5 } },
+] as const;
 const MAX_BARS: Record<ResearchTf, number> = { '15m': 32, '1h': 24 };
 const WINDOW = 6;
 const yieldLoop = () => new Promise(r => setImmediate(r));
@@ -215,6 +221,25 @@ export class ResearchEngine extends EventEmitter {
         await yieldLoop();
       }
 
+      // ט׳ — השערות המסננים: אותן אסטרטגיות, אותה יציאה, עם ובלי מסנן
+      this.progress = { phase: 'filters', done: 0, total: FILTERS.length };
+      const study = this.filterStudy(toTest.map(r => r.def));
+      let extraLooks = 0;
+      for (const fh of study.hyps) {
+        if (fh.verdict !== 'supported') continue;
+        // מסנן שהוכיח את עצמו באימות ובבדיקה — הגרסאות המסוננות הטובות ביותר עוברות הערכה מלאה (עם כל התנאים)
+        for (const d of study.promote[fh.id] || []) {
+          const rec = this.evaluate(d, runId, false);
+          extraLooks++;
+          if (rec.status === 'rejected') continue;
+          const prev = [...this.strategies.values()].filter(x => x.key === rec.key && x.def.tf === rec.def.tf).sort((a, b) => b.version - a.version)[0];
+          rec.parentId = prev?.id ?? null;
+          if (prev && ['forward', 'awaiting_approval', 'active'].includes(prev.status)) rec.status = prev.status;
+          await this.persist({ type: 'strategy', strategy: rec });
+          saved++; if (rec.status === 'forward') fwd++;
+        }
+      }
+
       // ז׳–ח׳: Forward רץ ברקע על נרות חיים; בדיקת קידום לאישור
       for (const s of this.strategies.values()) await this.checkForward(s);
 
@@ -226,8 +251,8 @@ export class ResearchEngine extends EventEmitter {
         tested: rows.map(({ def, trainM, ...t }) => ({ ...t, trainExp: r3(t.trainExp), valExp: t.valExp == null ? null : r3(t.valExp), p: r3(t.p) })),
         counts: { combos: combos.length, backtests, validated: promoted.length, saved, forward: fwd, rejected: rows.length - saved },
         methodLift: this.methodLift(rows),
-        hypotheses: this.markHypotheses(hypotheses, rows),
-        conclusions: [], testLooks: toTest.length, error: null,
+        hypotheses: [...this.markHypotheses(hypotheses, rows), ...study.hyps],
+        conclusions: [], testLooks: toTest.length + extraLooks, error: null,
       };
       run.conclusions = this.conclusions(run);
       await this.persist({ type: 'run', run });
@@ -378,7 +403,7 @@ export class ResearchEngine extends EventEmitter {
     pairs.sort((x, y) => (+focus.has(y[0]) + +focus.has(y[1]) - +focus.has(x[0]) - +focus.has(x[1])) || (single(y[0]) + single(y[1]) - single(x[0]) - single(x[1])));
     for (const p of pairs) { if (out.length >= core * 0.5) break; add(p); }
     // 3. שלשות ורביעיות: הרחבה של השילובים המובילים עד עכשיו
-    const top = [...this.tested.entries()].filter(([k]) => !k.includes('>') && !k.includes('@')).sort((x, y) => (y[1].valExp ?? y[1].trainExp) - (x[1].valExp ?? x[1].trainExp)).slice(0, 12).map(([k]) => k.split('+') as MethodId[]);
+    const top = [...this.tested.entries()].filter(([k]) => !k.includes('>') && !k.includes('@') && !k.includes('|')).sort((x, y) => (y[1].valExp ?? y[1].trainExp) - (x[1].valExp ?? x[1].trainExp)).slice(0, 12).map(([k]) => k.split('+') as MethodId[]);
     for (const base of top) for (const m of M) { if (out.length >= core * 0.8) break; if (base.length < 4 && !base.includes(m)) add([...base, m]); }
     // 4. סדר הופעה: לשילובי אירועים מובילים — כל הסדרים האפשריים
     for (const base of top.filter(b => b.length >= 2 && b.length <= 3 && b.every(m => METHOD_KIND[m] === 'event')).slice(0, 3)) for (const perm of permutations(base)) add(perm, true);
@@ -396,6 +421,45 @@ export class ResearchEngine extends EventEmitter {
     // כשהכול כבר נבדק — בודקים מחדש את המובילים עם נתונים חדשים
     if (!out.length) for (const base of top.slice(0, budget)) { const d = { methods: base, ordered: false, regime: null }; out.push(d); }
     return out;
+  }
+
+  /** השערות המסננים. ההחלטה (תומך/לא) נדרשת גם באימות וגם בבדיקה; גרסאות לקידום נבחרות לפי האימות בלבד.
+      בסיסים: האסטרטגיות שהגיעו לבדיקה במחזור הזה + שילוב שדומה למנוע החי (BOS + EMA + טווח גבוה) */
+  private filterStudy(bases: StrategyDef[]) {
+    const costs = config.research.costs;
+    const proxy: StrategyDef[] = TFS.map(tf => ({ methods: ['bos', 'ema', 'mtf'] as MethodId[], ordered: false, regime: null, tf, slAtr: 1.5, rr: 2, window: WINDOW, maxBars: MAX_BARS[tf] }));
+    const all = [...bases.filter(d => !d.filters), ...proxy];
+    const hyps: Hypothesis[] = [], promote: Record<string, StrategyDef[]> = {};
+    for (const fx of FILTERS) {
+      const rows: { d: StrategyDef; f: StrategyDef; proxy: boolean; bv: Metrics; fv: Metrics; bt: Metrics; ft: Metrics }[] = [];
+      for (const [i, d] of all.entries()) {
+        const D = this.data[d.tf]!, [a, b] = D.split;
+        const f: StrategyDef = { ...d, filters: { ...fx.f } };
+        const m = (x: StrategyDef, from: number, to: number) => metrics(backtest(D.F, x, costs, from, to));
+        const bv = m(d, a, b), fv = m(f, a, b);
+        if (bv.n < 15 || fv.n < 10) continue;
+        rows.push({ d, f, proxy: i >= all.length - proxy.length, bv, fv, bt: m(d, b, D.F.n), ft: m(f, b, D.F.n) });
+      }
+      const ok = rows.filter(r => r.bt.n >= 10 && r.ft.n >= 5);
+      const better = rows.filter(r => r.fv.expectancy > r.bv.expectancy).length;
+      const dv = rows.length ? mean(rows.map(r => r.fv.expectancy - r.bv.expectancy)) : 0;
+      const dt = ok.length ? mean(ok.map(r => r.ft.expectancy - r.bt.expectancy)) : 0;
+      const dw = ok.length ? mean(ok.map(r => (r.ft.winRate ?? 0) - (r.bt.winRate ?? 0))) : 0;
+      const nb = rows.reduce((x, r) => x + r.bv.n, 0), nf = rows.reduce((x, r) => x + r.fv.n, 0);
+      const verdict: Hypothesis['verdict'] = rows.length < 3 ? 'mixed' : better / rows.length >= 0.6 && dv > 0 && dt > 0 ? 'supported' : dv <= 0 && dt <= 0 ? 'rejected' : 'mixed';
+      const px = ok.filter(r => r.proxy);
+      hyps.push({
+        id: 'h-filter-' + fx.id, source: 'filters', methods: [], status: rows.length ? 'tested' : 'pending', verdict,
+        text: { key: 'hy.f.' + fx.id },
+        result: rows.length ? { key: 'hy.f.result', p: {
+          n: rows.length, b: better, dv: r3(dv), dt: r3(dt), dw: Math.round(dw * 1000) / 10, cut: nb ? Math.round((1 - nf / nb) * 100) : 0,
+          px: px.length ? px.map(r => `${r.d.tf}: ${r3(r.bt.expectancy)}R→${r3(r.ft.expectancy)}R`).join(', ') : '—',
+          v: 'hy.v.' + verdict,
+        } } : null,
+      });
+      promote['h-filter-' + fx.id] = rows.filter(r => !r.proxy && r.fv.n >= 15 && r.fv.expectancy > r.bv.expectancy).sort((x, y) => y.fv.expectancy - x.fv.expectancy).slice(0, 3).map(r => r.f);
+    }
+    return { hyps, promote };
   }
 
   /** תרומת כל שיטה: תוחלת ממוצעת באימון של שילובים שכוללים אותה מול שילובים בגודל דומה שלא */
@@ -516,7 +580,7 @@ export class ResearchEngine extends EventEmitter {
       }
       // 3. איתות חדש בנר שנסגר
       const sig = signalAt(F, s.def, i), prev = signalAt(F, s.def, i - 1);
-      if (sig !== 0 && sig !== prev && !this.pending.has(s.id)) this.pending.set(s.id, { dir: sig, signalTime: F.time[i] });
+      if (sig !== 0 && sig !== prev && !this.pending.has(s.id) && passFilters(F, s.def, i, sig)) this.pending.set(s.id, { dir: sig, signalTime: F.time[i] });
     }
   }
 

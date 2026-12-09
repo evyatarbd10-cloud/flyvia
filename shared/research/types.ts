@@ -37,7 +37,8 @@ export interface TestedRow {
   outcome: 'rejected' | 'saved'; reason: string;
 }
 
-export interface Hypothesis { id: string; source: 'lessons' | 'combos'; text: Msg; methods: MethodId[]; status: 'pending' | 'tested'; result: Msg | null }
+export interface Hypothesis { id: string; source: 'lessons' | 'combos' | 'filters'; text: Msg; methods: MethodId[]; status: 'pending' | 'tested'; result: Msg | null;
+  /** במסננים: supported = שיפר באימות ובבדיקה, rejected = לא שיפר, mixed = לא חד-משמעי */ verdict?: 'supported' | 'rejected' | 'mixed' }
 
 export interface RunSummary {
   id: string; startedAt: number; finishedAt: number; durationMs: number; source: string;

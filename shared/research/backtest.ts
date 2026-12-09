@@ -19,6 +19,8 @@ export interface StrategyDef {
   maxBars: number;
   /** שלושה יעדים: rr×⅓, rr×⅔, rr (עם rr=3 → 1R/2R/3R). שליש בכל יעד, סטופ לכניסה אחרי TP1 */
   scale?: boolean;
+  /** מסננים: vol = לא נכנסים כשהתנודתיות גבוהה פי X מהרגיל; exhaust = לא נכנסים בכיוון תנועה של יותר מ-X ATR ב-6 נרות */
+  filters?: { vol?: number; exhaust?: number } | null;
   /** מסחר רק במצב שוק מסוים (אסטרטגיה למצב שוק) */
   regime?: { kind: RegimeKind; value: number } | null;
 }
@@ -40,8 +42,9 @@ export interface Trade {
   regime: [number, number, number, number]; // trend, vol, session, event
 }
 
-export const defKey = (d: Pick<StrategyDef, 'methods' | 'ordered' | 'regime'>) =>
-  (d.ordered ? d.methods.join('>') : [...d.methods].sort().join('+')) + (d.regime ? `@${d.regime.kind}:${REGIMES[d.regime.kind][d.regime.value]}` : '');
+export const defKey = (d: Pick<StrategyDef, 'methods' | 'ordered' | 'regime' | 'filters'>) =>
+  (d.ordered ? d.methods.join('>') : [...d.methods].sort().join('+')) + (d.regime ? `@${d.regime.kind}:${REGIMES[d.regime.kind][d.regime.value]}` : '')
+  + (d.filters?.vol ? `|vol${d.filters.vol}` : '') + (d.filters?.exhaust ? `|exh${d.filters.exhaust}` : '');
 
 /** מצב הכניסה בנר i: מחזיר 1/-1 או 0 */
 export function signalAt(F: Features, d: StrategyDef, i: number): 0 | 1 | -1 {
@@ -61,6 +64,13 @@ export function signalAt(F: Features, d: StrategyDef, i: number): 0 | 1 | -1 {
   return 0;
 }
 
+/** מסננים: מחליטים אם לקחת איתות טרי — איתות שנחסם מדולג כולו (לא "נכנסים מאוחר יותר" כשהמסנן משתחרר) */
+export function passFilters(F: Features, d: StrategyDef, i: number, dir: 1 | -1): boolean {
+  if (d.filters?.vol && !(F.volRatio[i] <= d.filters.vol)) return false; // תנודתיות חריגה (או לא ידועה)
+  if (d.filters?.exhaust && F.move[i] * dir > d.filters.exhaust) return false; // רודף אחרי תנועה שכבר קרתה
+  return true;
+}
+
 export function backtest(F: Features, d: StrategyDef, costs: Costs, from: number, to: number): Trade[] {
   const out: Trade[] = [];
   const cost = costPerTrade(costs);
@@ -70,7 +80,7 @@ export function backtest(F: Features, d: StrategyDef, costs: Costs, from: number
     const s = signalAt(F, d, i);
     const fresh = s !== 0 && s !== prevSig; // רק כשהתנאי מתחיל — לא בכל נר שהוא נמשך
     prevSig = s;
-    if (!fresh) continue;
+    if (!fresh || !passFilters(F, d, i, s as 1 | -1)) continue;
     const a = F.atr[i];
     if (!(a > 0)) continue;
     const last = i + d.maxBars;

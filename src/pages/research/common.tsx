@@ -9,21 +9,27 @@ export const pct = (v: number | null | undefined, d = 1) => v == null ? '—' : 
 export const sgn = (v: number | null | undefined, d = 2) => v == null || !isFinite(v) ? '—' : '⁦' + (v > 0 ? '+' : '') + fmt(v, d) + '⁩';
 export const tone = (v: number | null | undefined) => (v ?? 0) > 0 ? 'text-bull' : (v ?? 0) < 0 ? 'text-bear' : 'text-ink-300';
 
-export function comboText(k: string, t: (k: string) => string) {
-  const [body, regime] = k.split('@'), ordered = body.includes('>');
-  return body.split(ordered ? '>' : '+').map(m => t('rm.' + m)).join(ordered ? ' → ' : ' + ') + (regime ? ` [${t('rg.' + regime.replace(':', '.'))}]` : '');
+/** "bos+ema|vol2|exh2.5" → [גוף, מסננים] */
+const splitFilters = (k: string) => { const [main, ...fs] = k.split('|'); return { main, fs: fs.map(f => f.startsWith('vol') ? { key: 'rf.vol', x: f.slice(3) } : { key: 'rf.exh', x: f.slice(3) }) }; };
+
+export function comboText(k: string, t: (k: string, p?: Record<string, string | number>) => string) {
+  const { main, fs } = splitFilters(k);
+  const [body, regime] = main.split('@'), ordered = body.includes('>');
+  return body.split(ordered ? '>' : '+').map(m => t('rm.' + m)).join(ordered ? ' → ' : ' + ') + (regime ? ` [${t('rg.' + regime.replace(':', '.'))}]` : '') + fs.map(f => ` [${t(f.key, { x: f.x })}]`).join('');
 }
 
 /** "sweep>choch>fvg@trend:up" → שמות שיטות, סדר ומצב שוק */
 export function ComboLabel({ k }: { k: string }) {
   const { t } = useI18n();
-  const [body, regime] = k.split('@');
+  const { main, fs } = splitFilters(k);
+  const [body, regime] = main.split('@');
   const ordered = body.includes('>');
   const parts = body.split(ordered ? '>' : '+');
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       {parts.map((m, i) => <span key={i} className="inline-flex items-center gap-1">{i > 0 && <span className="text-ink-500">{ordered ? '→' : '+'}</span>}<span className="rounded bg-ink-800 px-1.5 py-0.5 text-[11px] text-ink-100">{t('rm.' + m)}</span></span>)}
       {regime && <span className="rounded bg-gold-500/10 px-1.5 py-0.5 text-[10px] text-gold-300">{t('rg.' + regime.replace(':', '.'))}</span>}
+      {fs.map((f, i) => <span key={'f' + i} className="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-300">{t(f.key, { x: f.x })}</span>)}
     </span>
   );
 }

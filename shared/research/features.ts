@@ -34,6 +34,10 @@ export interface Features {
   /** לשיטות filter: 1 = מאפשר */
   pass: Partial<Record<MethodId, Uint8Array>>;
   regime: Record<RegimeKind, Uint8Array>;
+  /** מסנן תנודתיות: טווח נר ממוצע ב-4 הנרות האחרונים ÷ הממוצע ב-96 הנרות שלפניהם (1 = רגיל, 2 = כפול) */
+  volRatio: Float32Array;
+  /** מסנן מיצוי: תנועת המחיר ב-6 הנרות האחרונים ביחידות ATR (חיובי = עלייה) */
+  move: Float32Array;
   /** תחילת הנתונים השמישים (חימום אינדיקטורים) */
   warm: number;
 }
@@ -245,9 +249,20 @@ export function computeFeatures(c: Candle[], tfSec: number, htfMult = 4): Featur
     regime.session[i] = session(time[i] + tfSec);
     regime.event[i] = i - chochAt <= 5 ? 1 : i - bosAt <= 5 ? 0 : 2;
   }
+  // ── מסננים (השערות מהלילה הראשון) — רק מנתונים עד הנר הנוכחי ──
+  const volRatio = new Float32Array(n).fill(NaN), move = new Float32Array(n).fill(NaN);
+  const tr = new Float64Array(n);
+  for (let i = 0; i < n; i++) tr[i] = i ? Math.max(high[i] - low[i], Math.abs(high[i] - close[i - 1]), Math.abs(low[i] - close[i - 1])) : high[i] - low[i];
+  let shortSum = 0, longSum = 0;
+  for (let i = 0; i < n; i++) {
+    shortSum += tr[i]; if (i >= 4) shortSum -= tr[i - 4];
+    if (i >= 4) { longSum += tr[i - 4]; if (i >= 100) longSum -= tr[i - 100]; }
+    if (i >= 99 && longSum > 0) volRatio[i] = (shortSum / 4) / (longSum / 96);
+    if (i >= 6 && atr[i] > 0) move[i] = (close[i] - close[i - 6]) / atr[i];
+  }
   return {
     n, time, open, high, low, close, atr, rsi, macdHist, ema20, ema50, ema200, lastUp, lastDn,
-    pass: { atr: atrPass }, regime, warm: Math.min(n, 250),
+    pass: { atr: atrPass }, regime, volRatio, move, warm: Math.min(n, 250),
   };
 }
 

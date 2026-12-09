@@ -43,7 +43,7 @@ export function LearningPage({ go }: { go: (p: 'lab') => void }) {
           {s.conclusions.length ? <ul className="space-y-1.5 text-sm text-ink-200">{s.conclusions.map((c: Msg, i: number) => <li key={i}>• <MsgText m={c} /></li>)}</ul> : <Empty>{t('lab.noRuns')}</Empty>}
           {s.hypotheses.length > 0 && <>
             <h3 className="mb-1 mt-3 text-xs font-semibold text-gold-300">{t('lc.hypotheses')}</h3>
-            <ul className="space-y-1 text-sm">{s.hypotheses.map((h: any) => <li key={h.id} className="text-ink-200">{h.status === 'tested' ? '🧪' : '💡'} <MsgText m={h.text} />{h.result && <span className="text-ink-400"> — {tm(h.result)}</span>}</li>)}</ul>
+            <ul className="space-y-1 text-sm">{s.hypotheses.map((h: any) => <li key={h.id} className="text-ink-200">{h.status === 'tested' ? '🧪' : '💡'} <MsgText m={h.text} />{h.result && <span className="text-ink-400"> — <MsgText m={h.result} /></span>}</li>)}</ul>
           </>}
           <p className="mt-3 text-[11px] text-ink-500">{t('lc.causality')}</p>
         </Card>
@@ -113,6 +113,7 @@ function MsgText({ m }: { m: Msg }) {
   if (typeof p.key === 'string') p.key = comboText(p.key, t);
   if (typeof p.st === 'string') p.st = t('st2.' + p.st);
   if (typeof p.m === 'string') p.m = t('rm.' + p.m);
+  if (typeof p.v === 'string') p.v = t(p.v);
   return <>{tm({ ...m, p })}</>;
 }
 
