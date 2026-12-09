@@ -14,6 +14,15 @@ import { toCSV, toXLSX, type Sheet } from './export';
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
+/** פעולות מנהל: רק עם ADMIN_TOKEN (השוואה בזמן קבוע) */
+export const admin: express.RequestHandler = (req, res, next) => {
+  const t = String(req.header('x-admin-token') || ''), k = config.adminToken;
+  if (!k) { res.status(403).json({ error: 'rs.noAdmin' }); return; }
+  const ok = t.length === k.length && timingSafeEqual(Buffer.from(t), Buffer.from(k));
+  if (!ok) { res.status(401).json({ error: 'rs.badAdmin' }); return; }
+  next();
+};
+
 export function researchRoutes(app: express.Express, engine: ResearchEngine, forecaster: Forecaster, wrap: (fn: (req: express.Request, res: express.Response) => Promise<unknown>) => express.RequestHandler) {
   // ── ניתוח אוטומטי של כל עסקה שהסתיימה ──
   forecaster.on('outcome', (o: any) => {
@@ -24,13 +33,6 @@ export function researchRoutes(app: express.Express, engine: ResearchEngine, for
     try { engine.recordLesson(analyzeTrade(f as any, o, [...engine.lessons.values()], byId)); } catch (e: any) { console.error('lesson', e.message); }
   });
 
-  const admin: express.RequestHandler = (req, res, next) => {
-    const t = String(req.header('x-admin-token') || ''), k = config.adminToken;
-    if (!k) { res.status(403).json({ error: 'rs.noAdmin' }); return; }
-    const ok = t.length === k.length && timingSafeEqual(Buffer.from(t), Buffer.from(k));
-    if (!ok) { res.status(401).json({ error: 'rs.badAdmin' }); return; }
-    next();
-  };
 
   /** עסקאות המנוע החי (כולל עסקאות היום), אחרי עלויות */
   const liveTrades = () => {

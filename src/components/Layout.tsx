@@ -4,9 +4,9 @@ import { useI18n } from '../i18n';
 import { fmt, useStatus, useTick } from '../api';
 import { cx } from './ui';
 
-export type Page = 'dashboard' | 'analysis' | 'forecasts' | 'demo' | 'journal' | 'weekly' | 'lab' | 'learning' | 'risk' | 'news' | 'chat' | 'alerts' | 'system';
+export type Page = 'dashboard' | 'analysis' | 'forecasts' | 'demo' | 'journal' | 'weekly' | 'filter' | 'lab' | 'learning' | 'risk' | 'news' | 'chat' | 'alerts' | 'system';
 const NAV: { id: Page; icon: string; soon?: boolean }[] = [
-  { id: 'dashboard', icon: '◧' }, { id: 'analysis', icon: '⌁' }, { id: 'forecasts', icon: '◎' }, { id: 'demo', icon: '◈' }, { id: 'journal', icon: '☰' }, { id: 'weekly', icon: '▤' }, { id: 'lab', icon: '⚗' }, { id: 'learning', icon: '✺' }, { id: 'risk', icon: '⚖' },
+  { id: 'dashboard', icon: '◧' }, { id: 'analysis', icon: '⌁' }, { id: 'forecasts', icon: '◎' }, { id: 'demo', icon: '◈' }, { id: 'journal', icon: '☰' }, { id: 'weekly', icon: '▤' }, { id: 'filter', icon: '⛉' }, { id: 'lab', icon: '⚗' }, { id: 'learning', icon: '✺' }, { id: 'risk', icon: '⚖' },
   { id: 'news', icon: '✦', soon: true }, { id: 'chat', icon: '✧', soon: true }, { id: 'alerts', icon: '◔', soon: true },
   { id: 'system', icon: '⚙' },
 ];

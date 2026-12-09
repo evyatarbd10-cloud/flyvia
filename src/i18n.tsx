@@ -1,6 +1,7 @@
 /* GOLD AI — עברית / English. המנוע מחזיר מפתחות + פרמטרים, והתרגום נעשה כאן. */
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Msg } from '../shared/types';
+import { enStf, heStf } from './i18n.stf';
 
 type Dict = Record<string, string>;
 
@@ -887,7 +888,7 @@ const en: Dict = {
 };
 
 export type Lang = 'he' | 'en';
-const DICTS: Record<Lang, Dict> = { he, en };
+const DICTS: Record<Lang, Dict> = { he: { ...he, ...heStf }, en: { ...en, ...enStf } };
 
 interface I18n { lang: Lang; dir: 'rtl' | 'ltr'; setLang: (l: Lang) => void; t: (key: string, p?: Record<string, string | number>) => string; tm: (m: Msg | null | undefined, score?: number) => string }
 const Ctx = createContext<I18n>(null as unknown as I18n);
@@ -902,7 +903,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const value = useMemo<I18n>(() => {
     const d = DICTS[lang];
     const t = (key: string, p?: Record<string, string | number>) => {
-      let s = d[key] ?? he[key] ?? key;
+      let s = d[key] ?? he[key] ?? heStf[key] ?? key;
       if (p) for (const [k, v] of Object.entries(p)) {
         let val = String(v);
         if (k === 'name' && d['pat.' + v]) val = d['pat.' + v];
@@ -917,7 +918,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       if (!m) return '';
       if (score !== undefined) {
         const sk = `${m.key}.${score > 0.15 ? '+' : score < -0.15 ? '-' : '0'}`;
-        if (d[sk] || he[sk]) return t(sk, m.p);
+        if (d[sk] || he[sk] || heStf[sk]) return t(sk, m.p);
       }
       return t(m.key, m.p);
     };

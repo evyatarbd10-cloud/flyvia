@@ -31,6 +31,16 @@ export const config = {
   /** קידום סטופ: כל TRAIL_PIPS פיפס לטובה הסטופ מתקדם באותו מרחק (1 פיפ = PIP_SIZE דולר; בזהב 0.1). 0 = כבוי. חל רק על עסקאות חדשות */
   trail: { pips: num('TRAIL_PIPS', 30), pip: num('PIP_SIZE', 0.1) },
   adminToken: env('ADMIN_TOKEN'),
+  /** Smart Trade Filter: מגבלות עצירה (ב-R נטו של עסקאות המנוע) ולוח שנה כלכלי */
+  stf: {
+    newsUrl: (env('STF_NEWS_URL') || 'https://nfs.faireconomy.media/ff_calendar_thisweek.json').toLowerCase() === 'off' ? '' : (env('STF_NEWS_URL') || 'https://nfs.faireconomy.media/ff_calendar_thisweek.json'),
+    maxDailyLossR: num('STF_MAX_DAILY_LOSS_R', 3),
+    maxConsecLosses: num('STF_MAX_CONSEC_LOSSES', 4),
+    degradeN: num('STF_DEGRADE_N', 20),
+    degradeR: num('STF_DEGRADE_R', -0.3),
+    /** כמה החלטות עם תוצאה צריך בבדיקת הדמו של גרסה מוצעת */
+    demoMin: num('STF_DEMO_MIN', 30),
+  },
   research: {
     enabled: (env('RESEARCH_ENABLED') || 'on').toLowerCase() !== 'off',
     dataSource: (env('RESEARCH_DATA') || (env('DATA_PROVIDER') === 'simulated' ? 'simulated' : 'binance')) as 'binance' | 'simulated',

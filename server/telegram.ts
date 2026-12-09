@@ -6,6 +6,7 @@ import { HORIZON_TF } from '../shared/forecast';
 import { methodOf, pnlPoints, report, type Signal } from '../shared/report';
 import { config } from './config';
 import type { MarketHub } from './market';
+import type { SmartFilter, Halt } from './stf';
 import type { Forecaster } from './forecaster';
 import type { ResearchEngine } from './research/engine';
 import type { ForwardTrade, StrategyRecord } from '../shared/research/types';
@@ -38,6 +39,9 @@ export function weekStartTz(t: number, tz: string) {
 }
 const timeStr = (t: number, tz: string, withDate = false) => new Date(t * 1000).toLocaleString('he-IL', { timeZone: tz, hour: '2-digit', minute: '2-digit', ...(withDate ? { day: '2-digit', month: '2-digit' } : {}) });
 
+const REGIME_NAME: Record<string, string> = { up: 'מגמה עולה', down: 'מגמה יורדת', range: 'דשדוש', highVol: 'תנודתיות גבוהה', lowVol: 'תנודתיות נמוכה', reversal: 'שינוי מגמה אפשרי', unclear: 'לא ברור' };
+const HALT_NAME: Record<string, string> = { dailyLoss: 'הגעה למגבלת ההפסד היומית', consecutive: 'רצף הפסדים', degraded: 'הידרדרות בביצועים' };
+
 export class TelegramBot {
   username: string | null = null;
   lastError: string | null = null;
@@ -52,7 +56,7 @@ export class TelegramBot {
   private weeklySentFor: number | null = null;
   private api: string;
 
-  constructor(private hub: MarketHub, private forecaster: Forecaster, private research?: ResearchEngine) {
+  constructor(private hub: MarketHub, private forecaster: Forecaster, private research?: ResearchEngine, private stf?: SmartFilter) {
     this.api = `${config.telegram.apiBase}/bot${config.telegram.token}`;
   }
 
@@ -90,13 +94,15 @@ export class TelegramBot {
         proxy ? `המחיר התקדם ${this.px(f.trailStep * steps)}$ לטובה` : `המחיר הגיע ל-${this.px(reached)}`,
         `➡️ קדמו SL ל-${proxy ? this.stopDist(f, stop) : this.px(stop)}${Math.abs(lock) < 0.05 ? ' (כניסה — בלי סיכון)' : lock > 0 ? ` (נעילת +${Math.round(lock / config.trail.pip)} פיפס)` : ''}`].join('\n'));
     });
+    this.stf?.on('halt', (h: Halt) => this.broadcast(`⛔ <b>המסחר נעצר</b> — ${HALT_NAME[h.reason ?? ''] ?? h.reason}${h.p?.r != null ? ` (${LRI(sgn(h.p.r) + 'R')})` : ''}\n${h.until ? `חוזר אוטומטית ב-${timeStr(h.until, config.telegram.tz, true)}` : 'חוזר רק אחרי בדיקה ואישור ידני באתר'}. עד אז לא יישלחו עסקאות.`));
+    this.stf?.on('resume', (how: string) => this.broadcast(how === 'auto' ? '▶️ <b>המסחר חזר</b> — עבר יום חדש מאז העצירה.' : '▶️ <b>המסחר חזר</b> — אושר ידנית באתר.'));
     this.research?.on('forwardTp', (st: StrategyRecord, t: ForwardTrade) => {
-      if (st.status !== 'active' || !t.tps || !t.tpHits) return;
+      if (st.status !== 'active' || !t.tps || !t.tpHits || (t.stf && t.stf.decision !== 'APPROVED')) return;
       this.broadcast(`🎯 <b>TP${t.tpHits} הושג</b> · אסטרטגיה מאושרת v${st.version}\n${t.tpHits === 1 ? 'שליש נסגר. הסטופ עובר למחיר הכניסה.' : 'עוד שליש נסגר.'}`);
     });
-    this.research?.on('forwardSignal', (st: StrategyRecord, t: ForwardTrade) => { if (st.status === 'active') this.broadcast(this.activeText(st, t)); });
+    this.research?.on('forwardSignal', (st: StrategyRecord, t: ForwardTrade) => { if (st.status === 'active' && (!t.stf || t.stf.decision === 'APPROVED')) this.broadcast(this.activeText(st, t)); });
     this.research?.on('forwardClose', (st: StrategyRecord, t: ForwardTrade) => {
-      if (st.status === 'active') this.broadcast(`${t.result === 'tp' ? '✅' : t.result === 'sl' ? '❌' : '⌛'} <b>אסטרטגיה מאושרת v${st.version}</b> · ${t.dir === 1 ? 'LONG' : 'SHORT'}\nתוצאה: <b>${LRI(sgn(t.r ?? 0) + 'R')}</b> (${LRI(sgn(t.pnl ?? 0) + '$')} לאונקייה, אחרי עלויות)`);
+      if (st.status === 'active' && (!t.stf || t.stf.decision === 'APPROVED')) this.broadcast(`${t.result === 'tp' ? '✅' : t.result === 'sl' ? '❌' : '⌛'} <b>אסטרטגיה מאושרת v${st.version}</b> · ${t.dir === 1 ? 'LONG' : 'SHORT'}\nתוצאה: <b>${LRI(sgn(t.r ?? 0) + 'R')}</b> (${LRI(sgn(t.pnl ?? 0) + '$')} לאונקייה, אחרי עלויות)`);
     });
     this.hub.on('feed', (feed: string) => this.broadcast(feed.includes('PAXG')
       ? '⚠️ <b>מקור המחיר עבר ל-PAXG</b> (קירוב, הפרש של כ-20$ מהזהב). בעסקאות חדשות השתמשו במרחקי ה-SL/TP ולא במחירים.'
@@ -165,6 +171,7 @@ export class TelegramBot {
       f.tps ? '<i>שליש בכל TP · אחרי TP1 הזיזו את הסטופ לכניסה</i>' : '',
       f.trailStep ? `<i>קידום סטופ: כל ${config.trail.pips} פיפס לטובה הסטופ מתקדם — +${config.trail.pips} → כניסה, +${config.trail.pips * 2} → +${config.trail.pips}… (הודעה בכל שלב)</i>` : '',
       f.pick && fails.length ? `⚠️ לא עברה: ${fails.join(', ')} — שקלו סיכון קטן יותר` : '',
+      f.stf ? `🛡 <b>Smart Filter:</b> מאושר · ציון ${f.stf.score}/100 · מצב שוק: ${REGIME_NAME[f.stf.regime] ?? f.stf.regime}${f.stf.waitedBars ? ` · נכנס אחרי המתנה של ${f.stf.waitedBars} נרות` : ''}` : '',
       this.research?.active() ? '' : '🔬 <i>איתות מחקר — אין עדיין יתרון סטטיסטי מוכח</i>',
       this.link('#forecasts'),
     ];

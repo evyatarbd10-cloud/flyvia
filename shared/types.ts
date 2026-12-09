@@ -92,8 +92,11 @@ export interface Forecast {
   waitReasons: Msg[];
   alternative: Msg | null;
   invalidation: Msg[];
+  /** Smart Trade Filter */ stf?: StfTag;
 }
 
+/** החלטת Smart Trade Filter על התחזית / העסקה */
+export interface StfTag { decision: 'APPROVED' | 'WAITING' | 'REJECTED' | 'EXPIRED'; score: number; regime: string; version: string; fails: string[]; waits: string[]; recId?: string; waitedBars?: number }
 export interface StoredForecast extends Forecast { id: string; /** מקור המחירים בזמן היצירה */ feed?: string; /** עסקת היום — נבחרה כי היו פחות מהמינימום היומי; waitReasons = המסננים שלא עברה */ pick?: boolean; /** צילום מצב קבוע בזמן הכניסה (נתונים, מדדים, מצב שוק, נרות) — לא משתנה */ snapshot?: any }
 /** void = מקור המחירים התחלף לפני שהתחזית הסתיימה — לא נספר בסטטיסטיקה */
 export interface ForecastOutcome { id: string; forecastId: string; result: 'tp' | 'sl' | 'expired' | 'void'; exitPrice: number; exitTime: number; pnlR: number;

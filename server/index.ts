@@ -19,6 +19,8 @@ import { hybridProvider } from './providers/hybrid';
 import { TelegramBot } from './telegram';
 import { ResearchEngine } from './research/engine';
 import { researchRoutes } from './research/api';
+import { SmartFilter } from './stf';
+import { stfRoutes } from './stfApi';
 
 const provider = config.dataProvider === 'oanda' ? oandaProvider()
   : config.dataProvider === 'simulated' ? simulatedProvider()
@@ -29,7 +31,12 @@ const hub = new MarketHub(provider);
 const forecaster = new Forecaster(hub);
 const demo = new DemoService(hub, forecaster);
 const research = new ResearchEngine(hub);
-const telegram = new TelegramBot(hub, forecaster, research);
+// Smart Trade Filter: שכבת הבקרה שכל איתות (מנוע, עסקת היום, אסטרטגיה) עובר לפני עסקה
+const stf = new SmartFilter(hub);
+forecaster.stf = stf; research.stf = stf;
+stf.trades = () => forecaster.history.filter(f => f.direction !== 'WAIT' && f.sl != null).map(f => ({ f, o: forecaster.outcomes.get(f.id) ?? null }));
+stf.path = start => forecaster.pathFrom(start);
+const telegram = new TelegramBot(hub, forecaster, research, stf);
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -56,6 +63,7 @@ function tradingMode() {
   return { mode: a ? 'active' : 'no_trade', active: a ? { id: a.id, version: a.version, key: a.key, tf: a.def.tf } : null, running: research.running };
 }
 researchRoutes(app, research, forecaster, wrap);
+stfRoutes(app, stf, forecaster, wrap);
 
 let lastTest = 0;
 app.post('/api/telegram/test', wrap(async (_req, res) => {
@@ -127,6 +135,7 @@ hub.on('status', s => broadcast({ type: 'status', market: s }));
 forecaster.on('forecasts', () => broadcast({ type: 'forecasts' }));
 forecaster.on('outcome', () => broadcast({ type: 'outcome' }));
 research.on('changed', () => broadcast({ type: 'research' }));
+stf.on('changed', () => broadcast({ type: 'stf' }));
 demo.on('changed', (clientId: string) => { for (const [ws, id] of clients) if (id === clientId) send(ws, { type: 'demo' }); });
 // עדכון רווח צף בחשבונות דמו עם פוזיציות פתוחות
 setInterval(() => { for (const [ws, id] of clients) if (id) send(ws, { type: 'demo-tick' }); }, 3000);
@@ -134,6 +143,7 @@ setInterval(() => { for (const [ws, id] of clients) if (id) send(ws, { type: 'de
 async function main() {
   console.log(`GOLD AI · provider=${provider.name} (${provider.instrument}) · storage=${store.kind}`);
   server.listen(config.port, () => console.log(`listening on :${config.port}`));
+  await stf.init();
   await hub.start();
   await forecaster.init();
   await demo.init();

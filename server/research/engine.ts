@@ -14,6 +14,9 @@ import { newId, store, type Table } from '../store';
 import type { MarketHub } from '../market';
 import { scaleExpire, scaleStart, scaleStep, type ScaleState } from '../../shared/scaleout';
 import { loadHistory, type ResearchTf } from './history';
+import { runStfStudy } from './stfStudy';
+import type { SmartFilter } from '../stf';
+import { HORIZON_TF, makePick } from '../../shared/forecast';
 
 const TFS: ResearchTf[] = ['5m', '15m', '1h'];
 const TF_SEC: Record<ResearchTf, number> = { '5m': 300, '15m': 900, '1h': 3600 };
@@ -52,6 +55,8 @@ export class ResearchEngine extends EventEmitter {
   private pending = new Map<string, { dir: 1 | -1; signalTime: number }>(); // כניסה בפתיחת הנר הבא
   private open = new Map<string, ForwardTrade & { bars: number }>();
   private version = 0;
+  /** Smart Trade Filter: בדיקה היסטורית בכל מחזור, ובדיקת כל איתות של אסטרטגיה פעילה */
+  stf: SmartFilter | null = null;
 
   constructor(private hub: MarketHub) { super(); }
 
@@ -240,6 +245,16 @@ export class ResearchEngine extends EventEmitter {
           await this.persist({ type: 'strategy', strategy: rec });
           saved++; if (rec.status === 'forward') fwd++;
         }
+      }
+
+      // י׳ — Smart Trade Filter: המנוע החי עצמו, נר אחרי נר על נתוני העבר, עם ובלי כל מסנן
+      if (this.stf) {
+        this.progress = { phase: 'stf', done: 0, total: 3 };
+        try {
+          const trail = config.trail.pips > 0 ? config.trail.pips * config.trail.pip : 0;
+          const s = await runStfStudy(Object.fromEntries(TFS.map(tf => [tf, this.data[tf]!.candles])), this.stf.active(), costPerTrade(costs), trail, (d, t) => { this.progress = { phase: 'stf', done: d, total: t }; });
+          this.stf.setStudy(s);
+        } catch (e: any) { console.error('stf study', e.message); }
       }
 
       // ז׳–ח׳: Forward רץ ברקע על נרות חיים; בדיקת קידום לאישור
@@ -545,6 +560,16 @@ export class ResearchEngine extends EventEmitter {
           const d = pend.dir, tp = entry + d * risk * s.def.rr;
           const t: ForwardTrade = { strategyId: s.id, dir: d, signalTime: pend.signalTime, entryTime: F.time[i], exitTime: null, entry, exit: null, sl: entry - d * risk, tp, result: null, pnl: null, r: null,
             ...(s.def.scale ? { tps: [entry + d * risk * s.def.rr / 3, entry + d * risk * s.def.rr * 2 / 3, tp] as [number, number, number], tpHits: 0, stop: entry - d * risk, realized: 0 } : {}) };
+          // Smart Trade Filter: גם אסטרטגיה מאושרת לא נכנסת לבד. ה-Forward ממשיך למדוד את האסטרטגיה כפי שנבדקה, וההחלטה נשמרת לצידה
+          if (this.stf) {
+            const hz = tf as '5m' | '15m' | '1h', A = this.hub.analyses[hz], H = this.hub.analyses[HORIZON_TF[hz].htf];
+            const eng = A && H ? makePick(hz, A, H) : null;
+            if (A) {
+              const g = this.stf.gate({ source: 'strategy', strategyId: s.id, horizon: hz, tf, htf: HORIZON_TF[hz].htf, dir: d, price: entry, time: A.time, entry: [entry, entry], sl: t.sl, tps: t.tps ?? [entry + d * risk, tp, entry + d * risk * (s.def.rr + 1)], rr: s.def.rr,
+                score: eng && (eng.f.direction === 'LONG' ? 1 : -1) === d ? eng.f.score : 0, quality: eng?.f.quality ?? 0, factors: eng?.f.factors ?? [], legacyFails: [] }, A, H ?? null);
+              t.stf = { decision: g.r.decision, score: g.r.score, fails: g.r.fails, waits: g.r.waits };
+            }
+          }
           this.persist({ type: 'forward_open', trade: t });
           this.emit('forwardSignal', s, t);
         }

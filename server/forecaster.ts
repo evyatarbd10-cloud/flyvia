@@ -10,12 +10,17 @@ import { HORIZONS, TF_SEC } from '../shared/types';
 import type { MarketHub } from './market';
 import { newId, store } from './store';
 import { independentSignals, isWin, ladderOf } from '../shared/report';
+import type { SmartFilter, StfRec } from './stf';
+import type { StfTag } from '../shared/types';
 
 export class Forecaster extends EventEmitter {
   current: Partial<Record<Horizon, Forecast>> = {};
   history: StoredForecast[] = [];
   outcomes = new Map<string, ForecastOutcome>();
   private lastSig: Partial<Record<Horizon, string>> = {};
+  private lastBar: Partial<Record<Horizon, number>> = {};
+  /** Smart Trade Filter — כל איתות עובר דרכו לפני שהוא הופך לעסקה */
+  stf: SmartFilter | null = null;
 
   constructor(private hub: MarketHub) { super(); }
 
@@ -64,11 +69,23 @@ export class Forecaster extends EventEmitter {
       return p && { ...p, rank: p.rank + (h === '1h' ? 3 : 0) }; // בשוויון — עדיף טווח יומי-בינוני
     }).filter(Boolean) as { f: Forecast; rank: number }[];
     if (!cands.length) return;
-    const best = cands.sort((a, b) => b.rank - a.rank)[0].f;
-    const stored: StoredForecast = { ...best, id: newId(), feed, pick: true, ...trailOf(best) };
+    let best: Forecast | null = null, tag: StfTag | undefined, rec: StfRec | null = null;
+    for (const c of cands.sort((a, b) => b.rank - a.rank)) {
+      if (!this.stf) { best = c.f; break; }
+      // גם עסקת היום עוברת את Smart Trade Filter. אם אף מועמד לא מאושר — אין עסקה היום (לא מאלצים)
+      const { tf, htf } = HORIZON_TF[c.f.horizon];
+      const cand = this.stf.pickCandidate(c.f.horizon, c.f);
+      const A = this.hub.analyses[tf], B = this.hub.analyses[htf];
+      if (!cand || !A) continue;
+      const g = this.stf.gate(cand, A, B ?? null);
+      if (g.r.decision === 'APPROVED') { best = { ...c.f, waitReasons: [] }; rec = g.rec; tag = tagOf(g.rec); break; }
+    }
+    if (!best) return;
+    const stored: StoredForecast = { ...best, id: newId(), feed, pick: true, ...trailOf(best), ...(tag ? { stf: tag } : {}) };
     try { stored.snapshot = buildSnapshot(this.hub, stored); } catch (e: any) { console.error('snapshot', e.message); }
     this.history.push(stored);
-    store.append('forecasts', { id: stored.id, created_at: new Date(best.createdAt * 1000).toISOString(), payload: { ...best, feed, pick: true, ...trailOf(best), snapshot: stored.snapshot } })
+    if (rec) this.stf!.attachForecast(rec, stored.id);
+    store.append('forecasts', { id: stored.id, created_at: new Date(best.createdAt * 1000).toISOString(), payload: { ...best, feed, pick: true, ...trailOf(best), ...(tag ? { stf: tag } : {}), snapshot: stored.snapshot } })
       .catch(e => console.error('store pick', e.message));
     this.emit('signal', stored);
     this.emit('forecasts', this.current);
@@ -87,12 +104,21 @@ export class Forecaster extends EventEmitter {
       else if (!st.marketOpen) f = blockedForecast(h, 'w.closed', price);
       else if (!A || !B) f = blockedForecast(h, 'w.noData', price);
       else f = makeForecast(h, A, B);
+      // Smart Trade Filter: בכל נר חדש של הטווח הראשי — האיתות נבדק, ורק עסקה מאושרת נשמרת ונשלחת
+      if (this.stf && st.connected && st.marketOpen && A && B && tf === a && this.lastBar[h] !== A.time) {
+        this.lastBar[h] = A.time;
+        const ok = this.stf.onBar(h, A, B, this.laneBusy(h));
+        if (ok) this.openTrade(ok.f, ok.rec, st.feed);
+      }
+      const last = this.stf?.last.get(h);
+      if (last && f.direction !== 'WAIT' || (last && this.stf?.waiting.has(h))) f = { ...f, stf: { decision: this.stf!.waiting.has(h) ? 'WAITING' : last!.decision, score: last!.score, regime: last!.regime.regime, version: last!.version, fails: last!.fails, waits: last!.waits } };
       const prev = this.current[h];
       if (prev && sig(prev) === sig(f) && prev.time === f.time) continue;
       this.current[h] = f;
       changed = true;
       // שומרים רק תחזיות שנוצרו מנתונים חיים, ורק כשהתוכן השתנה
-      if (st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h]) {
+      // עם Smart Trade Filter: עסקאות נפתחות רק דרך openTrade. כאן נשמרות רק תחזיות WAIT (לתיעוד)
+      if (st.connected && st.marketOpen && f.factors.length && sig(f) !== this.lastSig[h] && (!this.stf || f.direction === 'WAIT')) {
         this.lastSig[h] = sig(f);
         const stored: StoredForecast = { ...f, id: newId(), feed: st.feed, ...trailOf(f) };
         // צילום מצב מלא רק לעסקאות (לא ל-WAIT) — נשמר פעם אחת ולא מחושב מחדש
@@ -106,6 +132,22 @@ export class Forecaster extends EventEmitter {
     if (changed) this.emit('forecasts', this.current);
   }
 
+  /** עסקה פתוחה (שעוד לא הסתיימה) בטווח הזה */
+  laneBusy(h: Horizon) { const last = this.signals().filter(s => !s.pick && s.horizon === h).at(-1); return !!last && !last.outcome; }
+
+  /** עסקה שאושרה ע"י Smart Trade Filter */
+  private openTrade(f0: Forecast, rec: StfRec, feed: string) {
+    const f: Forecast = { ...f0, waitReasons: [], stf: tagOf(rec) };
+    const stored: StoredForecast = { ...f, id: newId(), feed, ...trailOf(f) };
+    try { stored.snapshot = buildSnapshot(this.hub, stored); } catch (e: any) { console.error('snapshot', e.message); }
+    this.history.push(stored);
+    this.lastSig[f.horizon] = sig(f);
+    this.stf!.attachForecast(rec, stored.id);
+    store.append('forecasts', { id: stored.id, created_at: new Date(f.createdAt * 1000).toISOString(), payload: { ...f, feed, ...trailOf(f), ...(stored.snapshot ? { snapshot: stored.snapshot } : {}) } })
+      .catch(e => console.error('store forecast', e.message));
+    this.emit('signal', stored);
+  }
+
   /** בדיקת תוצאה: לפי נרות דקה שאחרי יצירת התחזית. אם יעד וסטופ באותו נר — נספר כסטופ (שמרני) */
   private tpSeen = new Map<string, number>();
   private stepSeen = new Map<string, number>();
@@ -114,11 +156,12 @@ export class Forecaster extends EventEmitter {
     const m1 = this.hub.candles['1m'];
     if (!m1?.length) return;
     try { this.evaluateAll(m1 as Candle[]); } finally { this.tpReady = true; }
+    try { this.stf?.evaluateShadows(); } catch (e: any) { console.error('stf shadows', e.message); }
   }
 
   /** הנרות מתחילת העסקה ועד עכשיו: נרות דקה, ואם העסקה ישנה מהזיכרון של נרות הדקה — נרות גסים יותר למילוי הפער
       (כללים שמרניים: סטופ קודם בכל נר, כך שנר גס לא מייפה תוצאה) */
-  private pathFrom(start: number): Candle[] {
+  pathFrom(start: number): Candle[] {
     const m1 = this.hub.candles['1m'] || [];
     const m1Start = m1[0]?.time ?? Infinity;
     if (m1Start <= start) return m1.filter(k => k.time >= start);
@@ -187,6 +230,8 @@ export class Forecaster extends EventEmitter {
 
   private record(o: ForecastOutcome) {
     this.outcomes.set(o.forecastId, o);
+    const f = this.history.find(x => x.id === o.forecastId);
+    if (f && this.stf) { try { this.stf.onTradeOutcome(f, o); } catch (e: any) { console.error('stf review', e.message); } }
     store.append('forecast_outcomes', { id: o.id, created_at: new Date().toISOString(), payload: o }).catch(e => console.error('store outcome', e.message));
     this.emit('outcome', o);
   }
@@ -215,6 +260,8 @@ export class Forecaster extends EventEmitter {
     });
   }
 }
+
+const tagOf = (r: StfRec): StfTag => ({ decision: r.decision, score: r.score, regime: r.regime, version: r.version, fails: r.fails, waits: r.waits, recId: r.id, ...(r.waitedBars ? { waitedBars: r.waitedBars } : {}) });
 
 /** קידום סטופ לעסקה חדשה (נקבע ברגע היצירה ולא משתנה אחר כך) */
 const trailOf = (f: Forecast) => f.direction !== 'WAIT' && config.trail.pips > 0 ? { trailStep: Math.round(config.trail.pips * config.trail.pip * 100) / 100 } : {};

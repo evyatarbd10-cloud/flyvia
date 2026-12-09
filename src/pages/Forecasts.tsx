@@ -53,6 +53,11 @@ function ForecastCard({ f, onTrade, proxy }: { f: Forecast; onTrade: (f: Forecas
       )}
       {f.direction !== 'WAIT' && f.tps && <div className="mb-3"><TpLadder tps={f.tps} base={(f.entry![0] + f.entry![1]) / 2} long={below} proxy={proxy} /></div>}
       {f.direction !== 'WAIT' && proxy && <p className="mb-3 rounded-lg border border-gold-500/30 bg-gold-500/10 px-3 py-2 text-xs text-gold-200">{t('fc.proxyNote')}</p>}
+      {f.stf && f.direction !== 'WAIT' && (
+        <a href="#filter" className={cx('mb-3 block rounded-lg border px-3 py-2 text-xs', f.stf.decision === 'APPROVED' ? 'border-bull/30 bg-bull/10 text-bull' : f.stf.decision === 'WAITING' ? 'border-gold-500/30 bg-gold-500/10 text-gold-200' : 'border-bear/30 bg-bear/10 text-bear')}>
+          🛡 {t('fc.stf', { d: t('dc.' + f.stf.decision), s: f.stf.score })}{f.stf.decision !== 'APPROVED' && [...f.stf.fails, ...f.stf.waits].length ? ' — ' + [...f.stf.fails, ...f.stf.waits].map(x => t('ck.' + x)).join(', ') : ''}
+        </a>
+      )}
 
       {f.factors.length > 0 && (
         <div className="mb-3">

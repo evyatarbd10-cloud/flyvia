@@ -13,6 +13,7 @@ export interface ForwardTrade {
   strategyId: string; dir: 1 | -1; signalTime: number; entryTime: number; exitTime: number | null;
   entry: number; exit: number | null; sl: number; tp: number; result: 'tp' | 'sl' | 'timeout' | null; pnl: number | null; r: number | null;
   /** אסטרטגיה עם שלושה יעדים */ tps?: [number, number, number]; tpHits?: number; stop?: number; realized?: number;
+  /** החלטת Smart Trade Filter בזמן האיתות (רק מאושר נשלח כהתראה) */ stf?: { decision: string; score: number; fails: string[]; waits: string[] };
 }
 
 export interface StrategyRecord {
