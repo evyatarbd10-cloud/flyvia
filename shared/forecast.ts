@@ -74,20 +74,22 @@ function levelsFor(A: Analysis, dir: Dir) {
   const dist = Math.abs(mid - sl);
   if (dist < a) sl = mid - dir * a;
   if (dist > a * 3) sl = mid - dir * a * 1.5;
-  const risk = Math.abs(mid - sl);
+  // הסיכון והיעדים נמדדים מהמחיר הנוכחי — שם העסקה נפתחת בפועל (לא מאמצע אזור הכניסה).
+  // אחרת TP1 יוצא קרוב יותר מהסטופ, והיחס סיכון/סיכוי בפועל גרוע ממה שמוצג
+  const risk = Math.abs(P - sl);
   // יעד: המכשול הקרוב בכיוון העסקה (התנגדות, היצע, נזילות)
   const obstacles = [
     ...A.levels.filter(l => (dir === 1 ? l.price > P : l.price < P)).map(l => l.price),
     ...A.zones.filter(z => z.dir === -dir && z.state !== 'swept' && (dir === 1 ? z.bottom > P : z.top < P)).map(z => (dir === 1 ? z.bottom : z.top)),
   ].sort((x, y) => dir === 1 ? x - y : y - x);
   const first = obstacles[0];
-  const firstRR = first !== undefined ? Math.abs(first - mid) / risk : Infinity;
-  const target = obstacles.find(o => Math.abs(o - mid) / risk >= 1.5);
-  const tp = target ?? mid + dir * risk * 2;
-  const rr = Math.abs(tp - mid) / risk;
+  const firstRR = first !== undefined ? Math.abs(first - P) / risk : Infinity;
+  const target = obstacles.find(o => Math.abs(o - P) / risk >= 1.5);
+  const tp = target ?? P + dir * risk * 2;
+  const rr = Math.abs(tp - P) / risk;
   // שלושה יעדים: TP1 = 1R (אחריו הסטופ עובר לכניסה), TP2 = היעד לפי הרמות, TP3 = המכשול הבא (לפחות 1R אחרי TP2)
-  const tp3 = obstacles.find(o => Math.abs(o - mid) / risk >= rr + 1) ?? mid + dir * risk * (rr + 1);
-  const tps: [number, number, number] = [mid + dir * risk, tp, tp3];
+  const tp3 = obstacles.find(o => Math.abs(o - P) / risk >= rr + 1) ?? P + dir * risk * (rr + 1);
+  const tps: [number, number, number] = [P + dir * risk, tp, tp3];
   return { entry, sl, tp, tps, rr, blockedBy: firstRR < 1.3 ? first : undefined };
 }
 

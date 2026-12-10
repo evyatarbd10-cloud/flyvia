@@ -53,3 +53,12 @@ test('levels from the 5m analysis: a 1h trade gets 5m-sized stop and targets, di
   }
   assert.ok(n > 5);
 });
+
+test('risk and TP1 are measured from the actual entry price: TP1 is exactly 1R from it', () => {
+  for (let seed = 1; seed < 30; seed++) {
+    const A = analyze(synth(600, 300, seed), '5m')!, H = analyze(synth(600, 900, seed), '15m')!;
+    const p = makePick('5m', A, H); if (!p) continue;
+    const f = p.f, risk = Math.abs(f.price - f.sl!);
+    assert.ok(Math.abs(Math.abs(f.tps![0] - f.price) - risk) < 0.02);
+  }
+});
