@@ -130,7 +130,7 @@ export class Forecaster extends EventEmitter {
       if (this.stf && !this.stf.monitor && st.connected && st.marketOpen && A && B && tf === a && this.lastBar[h] !== A.time) {
         this.lastBar[h] = A.time;
         const ok = this.stf.onBar(h, A, B, this.laneBusy(h));
-        if (ok) this.openTrade(ok.f, ok.rec, st.feed);
+        if (ok && !this.pauseReason(ok.f)) this.openTrade(ok.f, ok.rec, st.feed); // גם במצב אכיפה: עסקה אחת בכל רגע
       }
       const last = this.stf?.last.get(h);
       if (!this.stf?.monitor && (last && f.direction !== 'WAIT' || (last && this.stf?.waiting.has(h)))) f = { ...f, stf: { decision: this.stf!.waiting.has(h) ? 'WAITING' : last!.decision, score: last!.score, regime: last!.regime.regime, version: last!.version, fails: last!.fails, waits: last!.waits } };

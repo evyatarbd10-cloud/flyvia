@@ -18,3 +18,9 @@ test('pause: no extra trade while one is open, or within the cooldown after a cl
   assert.equal(F.pauseReason(f, 2000)?.key, 'w.pauseCool');     // 100s after close
   assert.equal(F.pauseReason(f, 1900 + 16 * 60), null);         // after 15 min
 });
+
+test('same idea on two horizons: a 1h LONG is not opened while a 5m LONG is open, even at quality 100', () => {
+  const F = new Forecaster({} as any);
+  (F as any).signals = () => [sig({ horizon: '5m', direction: 'LONG' })];
+  assert.equal(F.pauseReason({ horizon: '1h', direction: 'LONG', quality: 100 } as any, 2000)?.key, 'w.pauseOpen');
+});
